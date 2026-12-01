@@ -51,9 +51,12 @@ pub fn worker(rx: Receiver<Msg>, out: Out, abort: AbortFlag) {
     let mut vad_path: Option<String> = None;
     let mut session: Option<Session> = None;
 
+    let mut pending: std::collections::VecDeque<Msg> = std::collections::VecDeque::new();
     loop {
         // Wait for work; while a session is live, wake regularly to emit partials.
-        let msg = if session.as_ref().is_some_and(|s| s.partials) {
+        let msg = if let Some(m) = pending.pop_front() {
+            Some(m)
+        } else if session.as_ref().is_some_and(|s| s.partials) {
             match rx.recv_timeout(Duration::from_millis(40)) {
                 Ok(m) => Some(m),
                 Err(RecvTimeoutError::Timeout) => None,
@@ -74,8 +77,12 @@ pub fn worker(rx: Receiver<Msg>, out: Out, abort: AbortFlag) {
                             s.samples.extend_from_slice(&samples);
                         }
                     }
-                    // Drain any queued audio before considering a partial.
-                    continue;
+                    // Take whatever else is already queued (more audio, or the release) before
+                    // deciding on a partial, so a backlog never delays the final decode.
+                    if let Ok(next) = rx.try_recv() {
+                        pending.push_back(next);
+                        continue;
+                    }
                 }
                 Msg::End { id } => {
                     abort.clear();

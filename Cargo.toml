@@ -9,6 +9,7 @@ members = [
     "crates/sayzap-whisper-sys",
     "crates/sayzap",
     "tools/keygen",
+    "tools/eval",
 ]
 default-members = [
     "crates/sayzap-license",

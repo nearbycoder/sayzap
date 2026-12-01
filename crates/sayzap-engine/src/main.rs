@@ -65,7 +65,8 @@ fn init_backends() -> llama_cpp_2::llama_backend::LlamaBackend {
         backend.void_logs();
         sayzap_whisper_sys::set_log_sink(Some(|level, text| {
             // ggml levels: 1 debug, 2 info, 3 warn, 4 error
-            if level >= 3 && !text.is_empty() {
+            // "failed to decode/encode" is what an aborted partial looks like; we handle it.
+            if level >= 3 && !text.is_empty() && !text.contains("failed to decode") && !text.contains("failed to encode") {
                 eprintln!("[whisper] {text}");
             }
         }));
