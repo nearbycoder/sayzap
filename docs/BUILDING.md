@@ -461,6 +461,10 @@ Real build and runtime errors encountered during Sayzap's development and their 
    - *Symptom:* `hdiutil create -srcfolder` underestimates HFS+ overhead for universal `.app` bundles.
    - *Fix:* `packaging/macos/package.sh` computes `du -sm` + 24 MB and passes `-size "${SIZE_MB}m"` explicitly. If you modify bundled resources and hit this again, increase the padding margin.
 
-6. **Headless UI renders on Linux CI fail without a physical GPU**
+6. **Windows MSBuild fails on `vulkan-shaders-gen` with `error MSB8066` / `Not a file: .../cmake_install.cmake`**
+   - *Symptom:* On a clean Windows build with `--features vulkan,dynamic-backends`, MSBuild's parallel execution (`--parallel`) occasionally races `ExternalProject_Add`'s `configure` and `install` steps for `vulkan-shaders-gen`.
+   - *Fix:* Re-run with `cargo build --release -j 1 -p sayzap-engine --features vulkan,dynamic-backends` (it reuses every object file already compiled and finishes `vulkan-shaders-gen` serially).
+
+7. **Headless UI renders on Linux CI fail without a physical GPU**
    - *Symptom:* `wgpu` cannot find a Vulkan adapter on headless servers.
    - *Fix:* Install `mesa-vulkan-drivers` and run with `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json` so Rune renders via Mesa's Lavapipe software Vulkan driver.

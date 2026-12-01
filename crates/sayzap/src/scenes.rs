@@ -11,12 +11,20 @@ use sayzap_core::styles::Style;
 use crate::state::*;
 
 pub fn demo_snapshot() -> Snapshot {
+    let (gpu_backend, gpu_name, unified, session, mics) = if cfg!(target_os = "macos") {
+        ("Metal", "Apple M4", true, "MacOS", vec!["MacBook Pro Microphone".into(), "Studio Display Microphone".into()])
+    } else if cfg!(target_os = "windows") {
+        ("Vulkan", "NVIDIA RTX 4060", false, "Windows", vec!["USB Studio Microphone".into(), "Headset Microphone".into()])
+    } else {
+        ("Vulkan", "AMD Radeon RX 7600", false, "X11", vec!["Built-in Audio Microphone".into(), "USB Condenser Mic".into()])
+    };
+    let reason = format!("16 GB memory, 10 CPU threads, {gpu_name} ({gpu_backend})");
     Snapshot {
         engine: EngineStatus {
             running: true,
             ready: true,
-            gpu_backend: Some("Metal".into()),
-            gpu_name: Some("Apple M4".into()),
+            gpu_backend: Some(gpu_backend.into()),
+            gpu_name: Some(gpu_name.into()),
             stt: Some("whisper-turbo".into()),
             llm: Some("qwen3.5-2b".into()),
             vad: true,
@@ -25,8 +33,8 @@ pub fn demo_snapshot() -> Snapshot {
         },
         installed: vec!["whisper-turbo".into(), "qwen3.5-2b".into(), "silero-vad".into(), "whisper-base".into()],
         downloads: Default::default(),
-        machine: Some(Machine { ram_mb: 16 * 1024, cpu_threads: 10, gpu_backend: Some("Metal".into()), gpu_name: Some("Apple M4".into()), gpu_memory_mb: 0, unified_memory: true }),
-        recommendation: Some(Recommendation { stt: "whisper-turbo", llm: Some("qwen3.5-2b"), reason: "16 GB memory, 10 CPU threads, Apple M4 (Metal)".into() }),
+        machine: Some(Machine { ram_mb: 16 * 1024, cpu_threads: 10, gpu_backend: Some(gpu_backend.into()), gpu_name: Some(gpu_name.into()), gpu_memory_mb: if unified { 0 } else { 8192 }, unified_memory: unified }),
+        recommendation: Some(Recommendation { stt: "whisper-turbo", llm: Some("qwen3.5-2b"), reason }),
         stats: Stats { words_today: 1_284, dictations_today: 37, total_words: 48_912, total_audio_ms: 9_840_000, dictations: 1_406 },
         accessibility: true,
         mic: MicState::Granted,
@@ -41,9 +49,9 @@ pub fn demo_snapshot() -> Snapshot {
         }),
         update: None,
         update_status: None,
-        mic_devices: vec!["MacBook Pro Microphone".into(), "Studio Display Microphone".into()],
+        mic_devices: mics,
         bench: Some("8.0 s of audio transcribed in 236 ms (34× faster than real time)".into()),
-        session: "MacOS".into(),
+        session: session.into(),
     }
 }
 

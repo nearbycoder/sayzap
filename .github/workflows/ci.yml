@@ -37,7 +37,7 @@ env:
 jobs:
   docs:
     name: Docs links & dependency licenses
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - name: Check Markdown links and image paths
@@ -91,7 +91,11 @@ jobs:
       - name: Unit and headless UI tests
         run: cargo test --release --workspace --exclude sayzap-engine --exclude sayzap-whisper-sys
       - name: Engine tests
-        run: cargo test --release -p sayzap-engine --features vulkan,dynamic-backends
+        # MSBuild's ExternalProject_Add for ggml-vulkan's vulkan-shaders-gen can intermittently race under --parallel;
+        # retry with -j 1 to reuse already-built objects if that happens.
+        run: |
+          cargo test --release -p sayzap-engine --features vulkan,dynamic-backends || \
+            cargo test --release -j 1 -p sayzap-engine --features vulkan,dynamic-backends
       - name: Package (AppImage + deb)
         run: packaging/linux/package.sh
         env:
@@ -173,7 +177,11 @@ jobs:
       - name: Unit and headless UI tests
         run: cargo test --release --workspace --exclude sayzap-engine --exclude sayzap-whisper-sys
       - name: Engine tests
-        run: cargo test --release -p sayzap-engine --features vulkan,dynamic-backends
+        # MSBuild's ExternalProject_Add for ggml-vulkan's vulkan-shaders-gen can intermittently race under --parallel;
+        # retry with -j 1 to reuse already-built objects if that happens.
+        run: |
+          cargo test --release -p sayzap-engine --features vulkan,dynamic-backends || \
+            cargo test --release -j 1 -p sayzap-engine --features vulkan,dynamic-backends
       - name: Build and stage (signs with a PFX on trusted refs when configured)
         shell: pwsh
         run: packaging/windows/package.ps1 -StageOnly
@@ -316,7 +324,7 @@ jobs:
     name: Publish GitHub Release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [docs, linux, windows, macos]
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
