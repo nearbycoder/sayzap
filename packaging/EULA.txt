@@ -1,4 +1,4 @@
-SAYZAP END-USER LICENSE AGREEMENT (DRAFT — pending review by the owner)
+SAYZAP END-USER LICENSE AGREEMENT (DRAFT - pending review by the owner)
 
 Placeholders in [brackets] must be completed before release.
 
@@ -38,4 +38,4 @@ Placeholders in [brackets] must be completed before release.
 
 11. Governing law. [Jurisdiction].
 
-Contact: [support email] · [Registered address]
+Contact: [support email] - [Registered address]

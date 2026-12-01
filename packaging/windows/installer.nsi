@@ -25,7 +25,7 @@ VIAddVersionKey "LegalCopyright" "(c) 2026 Sayzap"
 !define MUI_ICON "${ROOT}\assets\icons\sayzap.ico"
 !define MUI_UNICON "${ROOT}\assets\icons\sayzap.ico"
 !define MUI_WELCOMEPAGE_TITLE "Install Sayzap"
-!define MUI_WELCOMEPAGE_TEXT "Hold a key, say it, and it's typed — in any app, on this PC, with nothing sent anywhere.$\r$\n$\r$\nSayzap installs just for you and doesn't need administrator rights."
+!define MUI_WELCOMEPAGE_TEXT "Hold a key, say it, and it's typed - in any app, on this PC, with nothing sent anywhere.$\r$\n$\r$\nSayzap installs just for you and doesn't need administrator rights."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APPEXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "Open Sayzap"
 
