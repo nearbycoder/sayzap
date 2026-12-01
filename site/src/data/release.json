@@ -5,10 +5,40 @@
   "prerelease": true,
   "repo": "nearbycoder/sayzap-site",
   "assets": [
-    { "os": "macos", "label": "macOS (Apple silicon & Intel)", "file": "Sayzap-macOS-universal.dmg", "size": 0, "sha256": "" },
-    { "os": "windows", "label": "Windows installer", "file": "Sayzap-Windows-x64-Setup.exe", "size": 0, "sha256": "" },
-    { "os": "windows", "label": "Windows portable (.zip)", "file": "Sayzap-Windows-x64-portable.zip", "size": 0, "sha256": "" },
-    { "os": "linux", "label": "AppImage", "file": "Sayzap-Linux-x86_64.AppImage", "size": 0, "sha256": "" },
-    { "os": "linux", "label": "Debian/Ubuntu (.deb)", "file": "Sayzap-Linux-amd64.deb", "size": 0, "sha256": "" }
+    {
+      "os": "macos",
+      "label": "macOS (Apple silicon & Intel)",
+      "file": "Sayzap-macOS-universal.dmg",
+      "size": 40506757,
+      "sha256": "65469c72c85f80d6587f83473e866a08ac701a936e55b41ac9a3bf200bf1d09a"
+    },
+    {
+      "os": "windows",
+      "label": "Windows installer",
+      "file": "Sayzap-Windows-x64-Setup.exe",
+      "size": 19557695,
+      "sha256": "7425ce2c3c59b3ef9298351d0cd3916d4d4d02e4e5e0e92bec87def1254caa38"
+    },
+    {
+      "os": "windows",
+      "label": "Windows portable (.zip)",
+      "file": "Sayzap-Windows-x64-portable.zip",
+      "size": 37174821,
+      "sha256": "367e9662be2554e7f3b2018aadad90db757e19283e8d447a579cf143ebd6cf37"
+    },
+    {
+      "os": "linux",
+      "label": "AppImage",
+      "file": "Sayzap-Linux-x86_64.AppImage",
+      "size": 40901112,
+      "sha256": "45d12452c4a7298de9e799bbdc0b2849daceed9db46c46dde0651f7414c5822b"
+    },
+    {
+      "os": "linux",
+      "label": "Debian/Ubuntu (.deb)",
+      "file": "Sayzap-Linux-amd64.deb",
+      "size": 28454538,
+      "sha256": "558232560f8ab4c8a03c30e379bfc5ea8c21ca94c463e28702da0915a84599da"
+    }
   ]
 }
