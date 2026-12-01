@@ -1,8 +1,8 @@
 /**
- * FAQ copy. Facts come from docs/brand.md — don't add claims that aren't there.
+ * FAQ copy. Facts come directly from the Sayzap codebase and docs/brand.md.
  * Answers are trusted, hand-written HTML (rendered with set:html).
  */
-import site from './site.json';
+import { LINKS } from '../config';
 
 export interface FaqItem {
   id: string;
@@ -11,85 +11,71 @@ export interface FaqItem {
 }
 
 export function faq(url: (path: string) => string): FaqItem[] {
-  // Until the support mailbox exists, point to the public GitHub issues page instead.
-  const contact = site.supportEmailLive
-    ? `Email <a href="mailto:${site.supportEmail}">${site.supportEmail}</a> from your purchase address.`
-    : `Contact us via <a href="${site.supportUrl}">GitHub issues</a> (don’t post your key there).`;
   return [
     {
-      id: 'subscription',
-      q: 'Is there a subscription?',
-      a: `<p>No. You pay once — <strong>$${site.price.launch}</strong> at launch, $${site.price.regular} regular — and Sayzap is yours, including every 1.x update.</p>`,
+      id: 'free',
+      q: 'Is Sayzap really completely free?',
+      a: `<p>Yes — <strong>100% free and open source under the MIT license</strong>. There are no subscriptions, no usage caps, no paid tiers and no account to create. Install it on as many computers as you like.</p>`,
     },
     {
-      id: 'machines',
-      q: 'How many computers can I use it on?',
-      a: `<p>Up to <strong>${site.seats} of your own computers</strong>, in any mix of Windows, macOS and Linux. It’s a personal license: one key, your machines.</p>`,
+      id: 'source',
+      q: 'Where is the source code, and can I build it myself?',
+      a: `<p>Everything is on <a href="${LINKS.repo}" rel="noopener">GitHub</a> — the Rust + Rune app, the local Whisper/Qwen engine, packaging scripts and this website. Follow the <a href="${LINKS.building}" rel="noopener">build guide</a> to compile from source on macOS, Windows or Linux.</p>`,
     },
     {
-      id: 'offline',
-      q: 'Does activation need the internet?',
-      a: `<p>No. Activation is offline — your license key is verified on your machine, so there’s no server to phone. After buying, click <strong>Open Sayzap to activate</strong> (a <code>sayzap://activate?key=…</code> link), or paste the key into <strong>Sayzap › License</strong>.</p>`,
+      id: 'privacy',
+      q: 'Is my voice sent anywhere?',
+      a: `<p>No. Speech-to-text (Whisper via <code>whisper.cpp</code>) and cleanup (Qwen3.5 via <code>llama.cpp</code>) both run locally on your machine. No account, no telemetry, no analytics. The only network calls are downloading models from Hugging Face and an optional update check against GitHub Releases.</p>`,
     },
     {
-      id: 'updates',
-      q: 'Which updates are included?',
-      a: `<p>Every 1.x release. Sayzap can check GitHub Releases for new versions — that check is optional and you can switch it off. If there’s ever a Sayzap 2.0, it would be a separate upgrade, and your copy of 1.x keeps working.</p>`,
-    },
-    {
-      id: 'trial',
-      q: 'What happens after the 14-day trial?',
-      a: `<p>Sayzap keeps working with <strong>${site.freeMinutesPerDay} minutes of dictation a day, free, forever</strong>. The allowance resets at local midnight. Buy any time to remove the limit.</p>`,
+      id: 'hotkeys',
+      q: 'What are the default hotkeys?',
+      a: `<p>Hold <strong>Right ⌥ Option</strong> on macOS or <strong>Right Ctrl</strong> on Windows and Linux, speak, and let go. Double-tap the hold key to dictate hands-free, or press <strong>Ctrl+Alt+Space</strong> (<strong>⌃⌥Space</strong> on Mac) to toggle listening. You can customize every shortcut in Settings.</p>`,
     },
     {
       id: 'languages',
       q: 'Which languages does it understand?',
-      a: `<p>99 languages, with automatic language detection, using OpenAI’s Whisper models running locally. Just start talking.</p>`,
+      a: `<p>99 languages with automatic language detection, powered by OpenAI’s open-weight Whisper models running locally. You can leave language on Auto or pin a specific language in Settings.</p>`,
     },
     {
       id: 'gpu',
-      q: 'Do I need a GPU?',
-      a: `<p>No. Sayzap uses your GPU when it can — Metal on Mac, Vulkan on Windows and Linux — and falls back to the CPU everywhere else. Pick a smaller or larger model to match your machine.</p>`,
+      q: 'Do I need a dedicated GPU?',
+      a: `<p>No. Sayzap uses <strong>Metal</strong> on Mac and <strong>Vulkan</strong> on Windows and Linux when a capable GPU is available, and falls back to your CPU everywhere else. On first run it recommends a speech and cleanup model sized to your RAM and hardware.</p>`,
+    },
+    {
+      id: 'models',
+      q: 'How big are the models, and where do they come from?',
+      a: `<p>Speech models range from <strong>60 MB</strong> (Whisper Base) to <strong>874 MB</strong> (Large v3 Turbo Q8), and optional Qwen3.5 cleanup models range from <strong>533 MB</strong> to <strong>2.74 GB</strong>. They download from pinned Hugging Face revisions on first run and are SHA-256 verified before use.</p>`,
+    },
+    {
+      id: 'warnings',
+      q: 'Why does my OS warn me when I first open Sayzap?',
+      a: `<p>Release builds are not yet code-signed with paid developer certificates, so macOS Gatekeeper and Windows SmartScreen show a one-time warning. <a href="${url('download/#first-launch')}">Follow the 20-second first-launch steps</a> — or verify the SHA-256 checksum or build from source.</p>`,
+    },
+    {
+      id: 'wayland',
+      q: 'Does it work on Linux Wayland?',
+      a: `<p>Yes. On X11, Sayzap uses XTest typing and clipboard paste out of the box. On Wayland, it uses the standard <code>xdg-desktop-portal</code> GlobalShortcuts and RemoteDesktop portals (supported on recent KDE Plasma and GNOME). Where a desktop lacks those portals, Sayzap copies the text to your clipboard so you can paste with Ctrl+V. <a href="${url('download/#first-launch')}">Linux notes</a>.</p>`,
+    },
+    {
+      id: 'updates',
+      q: 'How do updates work?',
+      a: `<p>Sayzap optionally checks GitHub Releases for a newer version and verifies an Ed25519-signed manifest before offering a download (then verifies the installer’s SHA-256). You can turn update checks off in Settings at any time.</p>`,
     },
     {
       id: 'requirements',
       q: 'What are the system requirements?',
       a: `<ul>
-        <li><strong>Windows</strong> 10 or 11, x64</li>
-        <li><strong>macOS</strong> 13 or later, Apple silicon or Intel</li>
+        <li><strong>macOS</strong> 13 (Ventura) or later, Apple silicon or Intel</li>
+        <li><strong>Windows</strong> 10 or 11, 64-bit (x64)</li>
         <li><strong>Linux</strong> x64, X11 or Wayland — AppImage or .deb</li>
       </ul>
-      <p>Plus a microphone, ≈25–40 MB for the app and ≈60 MB–1.9 GB for a speech model. <a href="${url('download/#requirements')}">Full details</a>.</p>`,
+      <p>Plus a microphone, ~25–45 MB for the app and ~60 MB–3.5 GB depending on the models you pick. <a href="${url('download/#requirements')}">Full system requirements</a>.</p>`,
     },
     {
-      id: 'models',
-      q: 'How big are the models, and where do they come from?',
-      a: `<p>From ≈60 MB to 1.9 GB, depending on the model. They download from Hugging Face on first run (or when you choose a different model) and are checksum-verified. After that, dictation runs entirely on your machine.</p>`,
-    },
-    {
-      id: 'warnings',
-      q: 'Why does my computer warn me when I open Sayzap?',
-      a: `<p>Pre-release builds aren’t code-signed yet, so macOS (Gatekeeper) and Windows (SmartScreen) warn you the first time you open them. That’s expected. <a href="${url('download/#first-launch')}">Here’s how to open it anyway</a>.</p>`,
-    },
-    {
-      id: 'wayland',
-      q: 'Does it work on Wayland?',
-      a: `<p>Yes. On X11 everything works out of the box. On Wayland, Sayzap goes through your desktop’s portals: global shortcuts for the hold-to-talk key and remote desktop for typing, which you approve once. Recent KDE Plasma and GNOME have both; where they’re missing, Sayzap copies the text and you paste it with Ctrl+V. <a href="${url('download/#first-launch')}">Linux notes</a>.</p>`,
-    },
-    {
-      id: 'refunds',
-      q: 'Can I get a refund?',
-      a: `<p>Yes — within ${site.refundDays} days of purchase, no questions asked. ${contact} <a href="${url('refund/')}">Refund policy</a>.</p>`,
-    },
-    {
-      id: 'privacy',
-      q: 'Is my voice sent anywhere?',
-      a: `<p>No. Speech-to-text and cleanup both run on your computer. No account, no telemetry, no analytics. The only network requests are model downloads (Hugging Face) and the optional update check (GitHub Releases).</p>`,
-    },
-    {
-      id: 'lost-key',
-      q: 'I lost my license key.',
-      a: `<p>No stress. <a href="${url('recover/')}">Recover it here</a> — enter your purchase email and we’ll email every key for that address.</p>`,
+      id: 'beta-upgrade',
+      q: 'I installed v1.0.0-beta.1 — how do I upgrade?',
+      a: `<p>Open Sayzap and use the built-in update check, or download <strong>v1.0.0</strong> from the <a href="${url('download/')}">downloads page</a>. Your settings, vocabulary, rules and history carry over automatically, and any leftover beta files are cleaned up on launch.</p>`,
     },
   ];
 }

@@ -144,7 +144,7 @@ pub fn cfstring(s: &str) -> Cf {
 }
 
 /// Copies a CFString into a Rust String (None when `cf` isn't a string).
-pub fn string_from_cf(cf: CFTypeRef) -> Option<String> {
+pub(super) fn string_from_cf(cf: CFTypeRef) -> Option<String> {
     if cf.is_null() {
         return None;
     }

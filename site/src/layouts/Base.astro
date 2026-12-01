@@ -28,7 +28,7 @@ const {
   bareTitle = false,
   noindex = false,
   ogImage = 'og.png',
-  ogImageAlt = 'Sayzap — say it, zap, it’s typed. On-device dictation for Windows, macOS and Linux.',
+  ogImageAlt = 'Sayzap — Say it. Zap. It’s typed. Free, open-source, on-device voice dictation for Windows, macOS and Linux.',
   jsonLd,
   referrer = 'strict-origin-when-cross-origin',
   mainClass,
@@ -48,7 +48,7 @@ const ldJson = (o: unknown) => JSON.stringify(o).replace(/</g, '\\u003c');
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <script is:inline>
-      // Apply the saved theme before first paint (no flash). Preference lives only in this browser.
+      // Apply saved theme before first paint (no flash). Preference lives only in this browser.
       try {
         var t = localStorage.getItem('sayzap-theme');
         if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
@@ -99,6 +99,30 @@ const ldJson = (o: unknown) => JSON.stringify(o).replace(/</g, '\\u003c');
       <slot />
     </main>
     <Footer />
+    <script is:inline>
+      (function () {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) return;
+        var els = document.querySelectorAll('[data-reveal]');
+        if (!els.length) return;
+        document.documentElement.classList.add('has-reveal');
+        var io = new IntersectionObserver(
+          function (entries) {
+            entries.forEach(function (e) {
+              if (e.isIntersecting) {
+                e.target.classList.add('is-in');
+                io.unobserve(e.target);
+              }
+            });
+          },
+          { rootMargin: '0px 0px -6% 0px', threshold: 0.04 },
+        );
+        els.forEach(function (el) {
+          var r = el.getBoundingClientRect();
+          if (r.top < window.innerHeight * 0.95) el.classList.add('is-in');
+          else io.observe(el);
+        });
+      })();
+    </script>
   </body>
 </html>
 

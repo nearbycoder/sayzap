@@ -1,30 +1,47 @@
 {
   "entries": [
     {
+      "version": "1.0.0",
+      "date": "2026-12-01",
+      "prerelease": false,
+      "title": "Free & open source (MIT) 1.0 release",
+      "summary": "Sayzap 1.0.0 is completely free, open source under the MIT license, and has zero usage limits or accounts on Windows, macOS and Linux.",
+      "changes": {
+        "added": [
+          "Public MIT-licensed repository on GitHub with full Rust + Rune source code, build guide, user guide and architecture docs.",
+          "Redesigned About screen with project info, open-source notices and one-click signed update checks.",
+          "Real-time visual polish across every desktop screen (Home, History, Styles, Vocabulary, Models, Settings, About, First Run) and the floating HUD in both light and dark themes."
+        ],
+        "changed": [
+          "Every feature is now completely unlimited with zero accounts or gating. Upgraded beta installs automatically clean up obsolete beta files while keeping settings, custom vocabulary, per-app rules and history intact.",
+          "Update checks now point to public GitHub Releases on nearbycoder/sayzap with Ed25519 manifest verification."
+        ],
+        "fixed": [
+          "macOS clipboard paste insertion now sends HID-level ⌘V events cleanly and restores previous pasteboard contents reliably across native apps.",
+          "macOS main window sidebar now clears native traffic-light window controls cleanly.",
+          "Fixed narrow-window wrapping on Models downloads, Styles card grid, Settings retention picker and short-page scroll alignment."
+        ],
+        "known": [
+          "Installers are currently unsigned; macOS Gatekeeper and Windows SmartScreen show a one-time warning on first launch (see the Download page for 20-second instructions).",
+          "Linux Wayland portal integration is implemented for GlobalShortcuts and RemoteDesktop (recent KDE Plasma and GNOME), with clipboard fallback elsewhere; real Wayland hardware testing is still community-verified.",
+          "Windows and Linux installers are built and smoke-tested on GitHub-hosted CI VMs."
+        ]
+      }
+    },
+    {
       "version": "1.0.0-beta.1",
       "date": "2026-12-01",
       "prerelease": true,
       "title": "First public beta",
-      "summary": "The first build anyone outside the team can try. Everything below is on-device, on Windows, macOS and Linux.",
+      "summary": "The initial public beta build introducing the on-device speech-to-text engine, local Qwen3.5 cleanup and cross-platform Rune desktop interface.",
       "changes": {
         "added": [
-          "Push-to-talk: hold Right Option (Mac) or Right Ctrl (Windows, Linux), speak, release. Double-tap to keep listening hands-free, or press Ctrl+Alt+Space (⌃⌥Space on Mac) to start and stop.",
-          "On-device speech-to-text with OpenAI Whisper models via whisper.cpp — Metal on Mac, Vulkan on Windows and Linux, CPU fallback everywhere.",
+          "Push-to-talk: hold Right Option (macOS) or Right Ctrl (Windows, Linux), speak, release. Double-tap to keep listening hands-free, or press Ctrl+Alt+Space (⌃⌥Space on macOS) to start and stop.",
+          "On-device speech-to-text with OpenAI Whisper models via whisper.cpp — Metal on macOS, Vulkan on Windows and Linux, CPU fallback everywhere.",
           "Streaming partial results while you talk, in 99 languages with automatic language detection.",
-          "On-device cleanup: punctuation, capitalization, filler words, stutters and self-corrections (“Tuesday, no wait, Wednesday”) — instant rules first, then an optional local Qwen3.5 model sized to your computer.",
-          "Rewrite modes: Email, Chat message, Notes (bullets) and Code comment — plus per-app style rules.",
-          "Custom vocabulary and text replacements.",
-          "Searchable dictation history, stored locally. Turn it off or auto-clear it.",
-          "Floating mini-HUD with a live waveform that never steals focus.",
-          "Types into the focused app; if an app won't accept typed input, Sayzap pastes and then restores your clipboard.",
-          "First-run guide for microphone (and on macOS, Accessibility) permissions.",
-          "Offline license activation — click the sayzap://activate link or paste your key in Sayzap › License.",
-          "14-day full trial, then 5 minutes of dictation per day, free forever."
-        ],
-        "known": [
-          "Pre-release builds aren't code-signed yet, so macOS and Windows will warn you the first time you open Sayzap. The download page shows how to get past it.",
-          "On Linux with Wayland, hold-to-talk goes through your desktop's global-shortcuts portal and typing through the remote-desktop portal (recent KDE Plasma and GNOME). Elsewhere, Sayzap copies the text and asks you to paste.",
-          "Windows and Linux builds are tested in CI virtual machines; please report anything odd on your hardware."
+          "On-device cleanup: punctuation, capitalization, filler words, stutters and self-corrections — instant rules first, then an optional local Qwen3.5 model sized to your computer.",
+          "Rewrite modes (Clean, Email, Chat message, Notes, Code comment, Verbatim), per-app style rules, custom vocabulary and text replacements.",
+          "Searchable local dictation history, floating mini-HUD, clipboard-restoring fallback paste and first-run permission guide."
         ]
       }
     }

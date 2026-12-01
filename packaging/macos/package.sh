@@ -6,8 +6,8 @@
 # Signing (all optional; without them the app is ad-hoc signed and Gatekeeper will warn):
 #   MACOS_SIGN_IDENTITY   "Developer ID Application: Your Name (TEAMID)"
 #   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD   → notarize and staple the .dmg
-# Licensing/updates (release builds for sale):
-#   SAYZAP_LICENSE_PUBLIC_KEY, SAYZAP_UPDATE_PUBLIC_KEY   (64 hex chars each)
+# Updates (optional override; defaults to the embedded update public key):
+#   SAYZAP_UPDATE_PUBLIC_KEY   (64 hex chars)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ROOT=$(pwd)
@@ -71,7 +71,7 @@ python3 scripts/release/rust-licenses.py --target aarch64-apple-darwin --out "$A
 cp THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/licenses/"
 cp crates/sayzap-whisper-sys/vendor/whisper.cpp/LICENSE "$APP/Contents/Resources/licenses/whisper.cpp-LICENSE.txt"
 cp crates/sayzap/assets/fonts/OFL-*.txt "$APP/Contents/Resources/licenses/"
-cp packaging/EULA.txt "$APP/Contents/Resources/licenses/" 2>/dev/null || true
+cp LICENSE "$APP/Contents/Resources/licenses/LICENSE.txt"
 
 # CFBundleShortVersionString must be numeric ("1.0.0"); the pre-release tag stays in the
 # version string the app shows and the update check compares.

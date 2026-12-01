@@ -3,6 +3,8 @@
 # Whisper base model (checksum-verified) and checks the words came through.
 #   scripts/ci/smoke-engine.sh <dir containing sayzap-engine>
 set -euo pipefail
+WHISPER_BASE_URL="${WHISPER_BASE_URL:-https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin}"
+WHISPER_BASE_SHA256="${WHISPER_BASE_SHA256:-422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898}"
 dir="$1"
 exe="$dir/sayzap-engine"; [[ -f "$exe.exe" ]] && exe="$exe.exe"
 tmp="${RUNNER_TEMP:-/tmp}"

@@ -6,7 +6,7 @@ use crossbeam_channel::Sender;
 use rune::{AppHandle, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 use sayzap_core::settings::Settings;
 
-use crate::state::{Cmd, LicenseView, Page, Snapshot, Ui};
+use crate::state::{Cmd, Page, Snapshot, Ui};
 
 pub type TraySlot = Arc<Mutex<Option<Tray>>>;
 
@@ -44,7 +44,9 @@ fn open(app: &AppHandle<Ui>, page: Option<Page>) {
 
 pub fn create(app: AppHandle<Ui>, cmd: Sender<Cmd>) -> TraySlot {
     let slot: TraySlot = Arc::new(Mutex::new(None));
-    let spec = TraySpec::new("io.github.nearbycoder.Sayzap", "Sayzap", icon()).tooltip("Sayzap — hold your key and talk").menu(menu(&Snapshot::default(), &Settings::default()));
+    let spec = TraySpec::new("io.github.nearbycoder.Sayzap", "Sayzap", icon())
+        .tooltip("Sayzap — hold your key and talk")
+        .menu(menu(&Snapshot::default(), &Settings::default()));
     let a = app.clone();
     match Tray::new(spec, move |event| match event {
         TrayEvent::Activate { token } => {
@@ -61,13 +63,6 @@ pub fn create(app: AppHandle<Ui>, cmd: Sender<Cmd>) -> TraySlot {
             "open" => open(&a, Some(Page::Home)),
             "history" => open(&a, Some(Page::History)),
             "settings" => open(&a, Some(Page::Settings)),
-            "license" | "buy" => {
-                if id == "buy" {
-                    let _ = cmd.send(Cmd::OpenUrl(sayzap_core::BUY_URL.into()));
-                } else {
-                    open(&a, Some(Page::License));
-                }
-            }
             "updates" => {
                 let _ = cmd.send(Cmd::CheckUpdates);
                 open(&a, Some(Page::About));
@@ -86,14 +81,8 @@ pub fn create(app: AppHandle<Ui>, cmd: Sender<Cmd>) -> TraySlot {
     slot
 }
 
-fn menu(s: &Snapshot, settings: &Settings) -> Vec<TrayItem> {
+pub(crate) fn menu(s: &Snapshot, settings: &Settings) -> Vec<TrayItem> {
     let toggle_label = crate::ui::home::hotkey_label(&settings.toggle_hotkey);
-    let status = match &s.license {
-        Some(LicenseView::Trial { days_left }) => format!("Trial — {days_left} day{} left", if *days_left == 1 { "" } else { "s" }),
-        Some(LicenseView::Free { seconds_left }) => format!("Free — {} left today", sayzap_core::licensing::mmss(*seconds_left)),
-        Some(LicenseView::Licensed { .. }) => "Sayzap — licensed".into(),
-        None => "Sayzap".into(),
-    };
     let ready = if s.dictating {
         "Listening…".to_string()
     } else if s.engine.stt.is_some() {
@@ -103,24 +92,27 @@ fn menu(s: &Snapshot, settings: &Settings) -> Vec<TrayItem> {
     } else {
         "Getting ready…".into()
     };
-    let mut items = vec![
+    vec![
         TrayItem::Action { id: "status".into(), label: ready, enabled: false },
-        TrayItem::Action { id: "license-status".into(), label: status, enabled: false },
         TrayItem::Separator,
-        TrayItem::action("toggle", if s.dictating { "Stop dictation".to_string() } else if settings.toggle_hotkey.is_empty() { "Start dictation".to_string() } else { format!("Start dictation ({toggle_label})") }),
+        TrayItem::action(
+            "toggle",
+            if s.dictating {
+                "Stop dictation".to_string()
+            } else if settings.toggle_hotkey.is_empty() {
+                "Start dictation".to_string()
+            } else {
+                format!("Start dictation ({toggle_label})")
+            },
+        ),
         TrayItem::Separator,
         TrayItem::action("open", "Open Sayzap…"),
         TrayItem::action("history", "History…"),
         TrayItem::action("settings", "Settings…"),
-    ];
-    if !matches!(s.license, Some(LicenseView::Licensed { .. })) {
-        items.push(TrayItem::action("buy", "Buy Sayzap — $49"));
-        items.push(TrayItem::action("license", "Enter license key…"));
-    }
-    items.push(TrayItem::action("updates", "Check for updates"));
-    items.push(TrayItem::Separator);
-    items.push(TrayItem::action("quit", "Quit Sayzap"));
-    items
+        TrayItem::action("updates", "Check for updates"),
+        TrayItem::Separator,
+        TrayItem::action("quit", "Quit Sayzap"),
+    ]
 }
 
 /// Rebuilds the menu when what it shows changed.

@@ -18,12 +18,11 @@ pub enum Page {
     Vocabulary,
     Models,
     Settings,
-    License,
     About,
 }
 
 impl Page {
-    pub const ALL: [Page; 8] = [Page::Home, Page::History, Page::Styles, Page::Vocabulary, Page::Models, Page::Settings, Page::License, Page::About];
+    pub const ALL: [Page; 7] = [Page::Home, Page::History, Page::Styles, Page::Vocabulary, Page::Models, Page::Settings, Page::About];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -33,7 +32,6 @@ impl Page {
             Page::Vocabulary => "Vocabulary",
             Page::Models => "Models",
             Page::Settings => "Settings",
-            Page::License => "License",
             Page::About => "About",
         }
     }
@@ -46,7 +44,6 @@ impl Page {
             Page::Vocabulary => "nav-vocabulary",
             Page::Models => "nav-models",
             Page::Settings => "nav-settings",
-            Page::License => "nav-license",
             Page::About => "nav-about",
         }
     }
@@ -65,13 +62,6 @@ pub struct EngineStatus {
     /// Model ids being loaded right now.
     pub loading: Vec<String>,
     pub error: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum LicenseView {
-    Trial { days_left: i64 },
-    Free { seconds_left: u64 },
-    Licensed { email: String, short_id: String, test: bool },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -103,14 +93,12 @@ pub struct UpdateView {
     pub version: String,
     pub notes: String,
     pub url: String,
-    pub paid_upgrade: bool,
 }
 
 /// Everything the controller knows that the window shows.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
     pub engine: EngineStatus,
-    pub license: Option<LicenseView>,
     pub installed: Vec<String>,
     pub downloads: BTreeMap<String, DownloadView>,
     pub machine: Option<Machine>,
@@ -125,7 +113,6 @@ pub struct Snapshot {
     pub update_status: Option<String>,
     pub mic_devices: Vec<String>,
     pub bench: Option<String>,
-    pub test_build: bool,
     pub session: String,
 }
 
@@ -144,8 +131,6 @@ pub enum Cmd {
     Download(String),
     CancelDownload(String),
     DeleteModel(String),
-    Activate(String),
-    Deactivate,
     HistoryDelete(i64),
     HistoryClear,
     Copy(String),
@@ -191,10 +176,6 @@ pub struct Ui {
     pub settings: Settings,
     pub history: Vec<Entry>,
     pub history_query: TextEdit,
-    pub license_edit: TextEdit,
-    pub license_message: Option<(bool, String)>,
-    /// Shown after deactivating, so the key can move to another machine.
-    pub transfer_key: Option<String>,
     pub vocab_edit: TextEdit,
     pub rep_from: TextEdit,
     pub rep_to: TextEdit,
@@ -221,9 +202,6 @@ impl Ui {
             settings,
             history: Vec::new(),
             history_query: TextEdit::new(""),
-            license_edit: TextEdit::new(""),
-            license_message: None,
-            transfer_key: None,
             vocab_edit: TextEdit::new(""),
             rep_from: TextEdit::new(""),
             rep_to: TextEdit::new(""),

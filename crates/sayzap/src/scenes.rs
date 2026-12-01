@@ -23,7 +23,6 @@ pub fn demo_snapshot() -> Snapshot {
             loading: vec![],
             error: None,
         },
-        license: Some(LicenseView::Trial { days_left: 12 }),
         installed: vec!["whisper-turbo".into(), "qwen3.5-2b".into(), "silero-vad".into(), "whisper-base".into()],
         downloads: Default::default(),
         machine: Some(Machine { ram_mb: 16 * 1024, cpu_threads: 10, gpu_backend: Some("Metal".into()), gpu_name: Some("Apple M4".into()), gpu_memory_mb: 0, unified_memory: true }),
@@ -34,7 +33,7 @@ pub fn demo_snapshot() -> Snapshot {
         hotkey_error: None,
         dictating: false,
         last: Some(LastResult {
-            text: "Hey Sam, the launch deck is ready for review. I moved the pricing slide to the end and tightened the demo script.".into(),
+            text: "Hey Sam, the launch deck is ready for review. I moved the architecture slide to the end and tightened the demo script.".into(),
             app: Some("Slack".into()),
             style: Style::Chat,
             inserted: true,
@@ -44,7 +43,6 @@ pub fn demo_snapshot() -> Snapshot {
         update_status: None,
         mic_devices: vec!["MacBook Pro Microphone".into(), "Studio Display Microphone".into()],
         bench: Some("8.0 s of audio transcribed in 236 ms (34× faster than real time)".into()),
-        test_build: false,
         session: "MacOS".into(),
     }
 }
@@ -63,10 +61,10 @@ pub fn demo_history() -> Vec<Entry> {
         inserted: true,
     };
     vec![
-        mk(3, "Hey Sam, the launch deck is ready for review. I moved the pricing slide to the end and tightened the demo script.", "um hey sam the launch deck is uh ready for review", "Slack", Style::Chat, "en"),
+        mk(3, "Hey Sam, the launch deck is ready for review. I moved the architecture slide to the end and tightened the demo script.", "um hey sam the launch deck is uh ready for review", "Slack", Style::Chat, "en"),
         mk(18, "Hi Maria,\n\nThanks for the notes from yesterday. I'll send the revised draft by Thursday.\n\nBest,\nAlex", "hi maria thanks for the notes from yesterday I'll send the draft by friday no actually thursday best alex", "Mail", Style::Email, "en"),
         mk(64, "Retries the request three times with exponential backoff, then surfaces the last error.", "so this retries the request three times with exponential backoff and then surfaces the last error", "Code", Style::CodeComment, "en"),
-        mk(130, "- Landing page done by Friday\n- Pricing: $49 launch, $69 regular\n- Test the Linux build on Wayland", "okay so landing page done by friday pricing forty nine launch sixty nine regular and test linux on wayland", "Notes", Style::Notes, "en"),
+        mk(130, "- Landing page done by Friday\n- Ship v1.0.0 as free & open source (MIT)\n- Test the Linux build on Wayland", "okay so landing page done by friday ship one point oh as free and open source and test linux on wayland", "Notes", Style::Notes, "en"),
         mk(60 * 26, "Das Meeting ist morgen um 10 Uhr. Bitte bringt die Unterlagen mit.", "ähm das meeting ist morgen um zehn uhr bitte bringt die unterlagen mit", "Mail", Style::Clean, "de"),
     ]
 }
@@ -137,40 +135,16 @@ pub fn settings(ui: &mut Ui) {
     base(ui);
     ui.page = Page::Settings;
 }
-pub fn license_trial(ui: &mut Ui) {
-    base(ui);
-    ui.page = Page::License;
-}
-pub fn license_free(ui: &mut Ui) {
-    base(ui);
-    ui.page = Page::License;
-    ui.snap.license = Some(LicenseView::Free { seconds_left: 132 });
-}
-pub fn license_error(ui: &mut Ui) {
-    license_free(ui);
-    ui.license_edit = TextEdit::new("SZ1-05D020B95KD800938NKRKAYDXW1H2RKNF5JQ4G35F1GPTW3CCMQ66VVDY4X4PNRJSKBGYX");
-    ui.license_message = Some((false, sayzap_license::LicenseError::BadLength.to_string()));
-}
-pub fn license_licensed(ui: &mut Ui) {
-    base(ui);
-    ui.page = Page::License;
-    ui.snap.license = Some(LicenseView::Licensed { email: "alex@example.com".into(), short_id: "SZ-0123-4567".into(), test: false });
-}
-pub fn license_transfer(ui: &mut Ui) {
-    license_free(ui);
-    ui.transfer_key = Some("SZ1-05D020B95KD800938NKRKAYDXW1H2RKNF5JQ4G35F1GPTW3CCMQ66VVDY4X4PNRJSKBGYXVD46EKFAVZGPE3F7AC9380EQV665DFJSDAANN5NEP5677RH8SA1ZY8TV8Q9KDCHV2PZCM64EVSH0Q9GPKJ6KV0038".into());
-}
 pub fn about(ui: &mut Ui) {
     base(ui);
     ui.page = Page::About;
-    ui.snap.update = Some(UpdateView { version: "1.0.1".into(), notes: "Faster partials on Windows.".into(), url: String::new(), paid_upgrade: false });
+    ui.snap.update = Some(UpdateView { version: "1.0.1".into(), notes: "Faster partials on Windows.".into(), url: String::new() });
 }
 
 pub fn onboarding(ui: &mut Ui, step: OnboardingStep) {
     base(ui);
     ui.settings.onboarding_done = false;
     ui.onboarding = Some(step);
-    ui.snap.license = Some(LicenseView::Trial { days_left: 14 });
 }
 pub fn ob_welcome(ui: &mut Ui) {
     onboarding(ui, OnboardingStep::Welcome);
@@ -215,11 +189,6 @@ pub const SCENES: &[(&str, fn(&mut Ui))] = &[
     ("vocabulary", vocabulary),
     ("models", models),
     ("settings", settings),
-    ("license-trial", license_trial),
-    ("license-free", license_free),
-    ("license-error", license_error),
-    ("license-licensed", license_licensed),
-    ("license-transfer", license_transfer),
     ("about", about),
     ("onboarding-welcome", ob_welcome),
     ("onboarding-microphone", ob_mic),
@@ -244,13 +213,9 @@ pub const HUD_SCENES: &[(&str, fn(&mut crate::hud::Hud))] = &[
         h.style = Some("Email".into());
         h.partial = "Hi Maria, thanks for the notes from yesterday".into();
     }),
-    ("limit", |h| {
-        h.phase = crate::hud::Phase::Listening;
-        h.limit_left = Some(12);
-    }),
     ("working", |h| h.phase = crate::hud::Phase::Working("Zapping…".into())),
     ("polishing", |h| h.phase = crate::hud::Phase::Working("Polishing…".into())),
     ("done", |h| h.phase = crate::hud::Phase::Done("23 words".into())),
     ("clipboard", |h| h.phase = crate::hud::Phase::Done("Copied — press ⌘V to paste".into())),
-    ("error", |h| h.phase = crate::hud::Phase::Error("Today's 5 free minutes are used up. Buy Sayzap to keep talking.".into())),
+    ("error", |h| h.phase = crate::hud::Phase::Error("Didn't catch that — try again.".into())),
 ];

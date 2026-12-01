@@ -1,6 +1,6 @@
 //! Styles: how dictated text is cleaned up or rewritten, by default and per app.
 
-use rune::{Color, El, col, el, row, text};
+use rune::{El, col, el, row, text};
 use sayzap_core::styles::{AppRule, Style};
 
 use super::brand::*;
@@ -14,14 +14,8 @@ pub fn style_from_label(label: &str) -> Style {
 
 fn style_card(ui: &Ui, p: &Paint, style: Style) -> El {
     let selected = ui.settings.default_style == style;
-    let tint = match style {
-        Style::Clean => p.volt,
-        Style::Email => p.pop,
-        Style::Chat => p.mint,
-        Style::Notes => p.tangerine,
-        Style::CodeComment => if p.dark { p.zap } else { Color::BLACK.mix(p.zap, 0.5) },
-        Style::Verbatim => p.muted(),
-    };
+    let tint = style_tint(p, style);
+    let mode_tag = if style.uses_llm() { "AI" } else { "INSTANT" };
     col()
         .key(format!("style-{}", style.id()))
         .role("radio")
@@ -31,8 +25,9 @@ fn style_card(ui: &Ui, p: &Paint, style: Style) -> El {
         .focusable(true)
         .press_on_return()
         .w_full()
-        .min_h(96.0)
-        .gap(6.0)
+        .min_w(0.0)
+        .min_h(108.0)
+        .gap(8.0)
         .padding(14.0)
         .radius(14.0)
         .fill(if selected { tint.alpha(if p.dark { 0.16 } else { 0.08 }) } else { p.t.card })
@@ -40,14 +35,25 @@ fn style_card(ui: &Ui, p: &Paint, style: Style) -> El {
         .hover(p.t.hover)
         .cursor(rune::Cursor::Pointer)
         .on_press(move |ui: &mut Ui| ui.change(|s| s.default_style = style))
-        .child(row().key("style-head").gap(8.0).center_y()
-            .child(el().key("swatch").size(10.0, 10.0).radius(5.0).fill(tint).a11y_hidden())
-            .child(text(style.label()).key("style-name").font(H2).color(p.t.text).a11y_hidden()))
-        .child(text(style.blurb()).key("style-blurb").wrap().font(SMALL).color(p.muted()).a11y_hidden())
+        .child(
+            row().key("style-head").w_full().gap(8.0).center_y()
+                .child(el().key("swatch").size(10.0, 10.0).radius(5.0).fill(tint).a11y_hidden())
+                .child(text(style.label()).key("style-name").grow(1.0).shrink().min_w(0.0).truncate().font(H2).color(p.t.text).a11y_hidden())
+                .child(
+                    el().key("style-mode")
+                        .h(18.0)
+                        .px(6.0)
+                        .center()
+                        .radius(5.0)
+                        .fill(if selected { tint.alpha(if p.dark { 0.24 } else { 0.16 }) } else { p.surface_inset })
+                        .child(text(if selected { "ACTIVE" } else { mode_tag }).font(MICRO_MONO).color(if selected { tint } else { p.muted() }).a11y_hidden()),
+                ),
+        )
+        .child(text(style.blurb()).key("style-blurb").w_full().wrap().font(SMALL).color(p.muted()).a11y_hidden())
 }
 
 pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
-    let mut grid = col().key("style-grid").role("radiogroup").label("Default style").w_full().equal_columns(3).gap(10.0);
+    let mut grid = col().key("style-grid").role("radiogroup").label("Default style").w_full().auto_fit_columns(185.0).gap(10.0);
     for style in Style::ALL {
         grid = grid.child(style_card(ui, p, style));
     }
@@ -85,16 +91,24 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
             })
             .build(&p.k, overlays);
         rules.push(
-            row().key(format!("rule-{i}")).w_full().min_h(46.0).px(12.0).gap(10.0).center_y()
+            row().key(format!("rule-{i}")).w_full().min_h(48.0).px(12.0).gap(10.0).center_y()
                 .child(text("When dictating into").key("rule-when").font(SMALL).color(p.muted()))
-                .child(chip(p, "rule-app", &rule.matcher, p.volt))
+                .child(chip(p, "rule-app", &rule.matcher, style_tint(p, rule.style)))
                 .child(spacer())
                 .child(select)
-                .child(rune_kit::IconButton::new(&I_TRASH).label(format!("Remove rule for {}", rule.matcher)).on_press(move |ui: &mut Ui| ui.change(|s| {
-                    if i < s.app_rules.len() {
-                        s.app_rules.remove(i);
-                    }
-                })).build(&p.k).key("rule-remove")),
+                .child(
+                    rune_kit::IconButton::new(&I_TRASH)
+                        .label(format!("Remove rule for {}", rule.matcher))
+                        .on_press(move |ui: &mut Ui| {
+                            ui.change(|s| {
+                                if i < s.app_rules.len() {
+                                    s.app_rules.remove(i);
+                                }
+                            })
+                        })
+                        .build(&p.k)
+                        .key("rule-remove"),
+                ),
         );
     }
     let add_key = "rule-new-style";
@@ -128,7 +142,7 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
     rules.push(add_row);
     let rules = section(p, "rules-section", "Per-app styles", rules);
 
-    let body = col().key("styles").w_full().gap(20.0)
+    let body = col().key("styles").w_full().gap(18.0)
         .child(col().key("default-style").w_full().gap(8.0)
             .child(text("Default style").key("default-title").role("heading").level(2).font(H2).color(p.t.text))
             .child(grid))

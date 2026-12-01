@@ -2,16 +2,12 @@
 import { defineConfig } from 'astro/config';
 import sitemap from '@astrojs/sitemap';
 import mediaWebp from './integrations/media-webp.mjs';
-import { readFileSync } from 'node:fs';
 import { loadEnv } from 'vite';
-
-const siteData = JSON.parse(readFileSync(new URL('./src/data/site.json', import.meta.url), 'utf8'));
 
 /**
  * Deploy target, configurable at build time via the environment or a .env file (see .env.example):
- *   SITE_ORIGIN      scheme + host the site is served from  (default https://nearbycoder.github.io)
- *   SITE_BASE        path prefix every URL lives under       (default /sayzap-site/ — use "/" on a custom domain)
- *   PUBLIC_API_BASE  checkout/license service (read in the browser bundle; default http://localhost:4340)
+ *   SITE_ORIGIN  scheme + host the site is served from  (default https://nearbycoder.github.io)
+ *   SITE_BASE    path prefix every URL lives under       (default /sayzap-site/ — use "/" on a custom domain)
  */
 const env = { ...loadEnv(process.env.NODE_ENV === 'development' ? 'development' : 'production', process.cwd(), ''), ...process.env };
 const origin = (env.SITE_ORIGIN || 'https://nearbycoder.github.io').replace(/\/+$/, '');
@@ -19,8 +15,7 @@ const rawBase = env.SITE_BASE ?? '/sayzap-site/';
 const base = `/${rawBase.replace(/^\/+|\/+$/g, '')}/`.replace(/^\/\/$/, '/');
 
 // Pages kept out of the sitemap (they also carry <meta name="robots" content="noindex">).
-// Legal pages stay out while they're drafts (src/data/site.json → "legalDraft").
-const NOINDEX = ['success/', 'activate/', '404/',...(siteData.legalDraft ? ['privacy/', 'terms/', 'refund/'] : [])];
+const NOINDEX = ['404/'];
 
 export default defineConfig({
   site: origin,

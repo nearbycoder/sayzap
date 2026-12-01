@@ -1,17 +1,7 @@
 {
   "name": "Sayzap",
-  "supportEmail": "support@sayzap.app",
-  "supportEmailLive": false,
-  "supportUrl": "https://github.com/nearbycoder/sayzap-site/issues",
-  "legalDraft": true,
-  "price": {
-    "launch": 49,
-    "regular": 69,
-    "currency": "USD"
-  },
-  "trialDays": 14,
-  "freeMinutesPerDay": 5,
-  "refundDays": 14,
-  "seats": 3,
+  "license": "MIT",
+  "repo": "nearbycoder/sayzap",
+  "issuesUrl": "https://github.com/nearbycoder/sayzap/issues",
   "comparisonCheckedOn": "2026-11-30"
 }

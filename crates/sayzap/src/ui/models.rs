@@ -1,6 +1,6 @@
 //! Models: which speech and cleanup models run on this machine, downloads, language, hardware.
 
-use rune::{El, col, row, text};
+use rune::{El, col, el, row, text};
 use sayzap_core::models::{self, Kind, ModelSpec};
 
 use super::brand::*;
@@ -49,18 +49,16 @@ fn model_row(ui: &Ui, p: &Paint, m: &'static ModelSpec) -> El {
     let id = m.id;
     let kind = m.kind;
 
+    // Right-hand control stays compact so titles never collide even at 780 px wide.
     let action: El = if let Some(d) = download {
-        if let Some(err) = &d.error {
-            col().key("dl-error").gap(6.0).w(220.0)
-                .child(text(err.clone()).key("dl-error-text").wrap().font(SMALL).color(p.tangerine))
-                .child(button(p, "dl-retry", "Retry", false, move |ui: &mut Ui, _| ui.send(Cmd::Download(id.into()))))
+        if d.error.is_some() {
+            button(p, "dl-retry", "Retry", false, move |ui: &mut Ui, _| ui.send(Cmd::Download(id.into())))
         } else {
-            let frac = if d.total > 0 { d.done as f32 / d.total as f32 } else { 0.0 };
-            col().key("dl-progress").gap(6.0).w(220.0)
-                .child(row().key("dl-progress-head").justify_between()
-                    .child(text(format!("{:.0}%", frac * 100.0)).key("dl-pct").font(MONO).color(p.t.text))
-                    .child(rune_kit::Button::new("Cancel").variant(rune_kit::ButtonVariant::Ghost).on_press_tx(move |ui: &mut Ui, _| ui.send(Cmd::CancelDownload(id.into()))).build(&p.k).key("dl-cancel")))
-                .child(bar(p, "dl-bar", frac, p.volt))
+            rune_kit::Button::new("Cancel")
+                .variant(rune_kit::ButtonVariant::Ghost)
+                .on_press_tx(move |ui: &mut Ui, _| ui.send(Cmd::CancelDownload(id.into())))
+                .build(&p.k)
+                .key("dl-cancel")
         }
     } else if !installed {
         button(p, "download", &format!("Download · {}", mb(m.size)), recommended, move |ui: &mut Ui, _| {
@@ -74,30 +72,76 @@ fn model_row(ui: &Ui, p: &Paint, m: &'static ModelSpec) -> El {
     } else if selected {
         row().key("in-use").gap(8.0).center_y()
             .child(chip(p, "in-use-chip", if loaded { "In use" } else { "Selected" }, p.mint))
-            .children((m.kind != Kind::Vad).then(|| rune_kit::IconButton::new(&I_TRASH).label(format!("Delete {}", m.name)).on_press(move |ui: &mut Ui| ui.send(Cmd::DeleteModel(id.into()))).build(&p.k).key("delete")))
+            .children((m.kind != Kind::Vad).then(|| {
+                rune_kit::IconButton::new(&I_TRASH)
+                    .label(format!("Delete {}", m.name))
+                    .on_press(move |ui: &mut Ui| ui.send(Cmd::DeleteModel(id.into())))
+                    .build(&p.k)
+                    .key("delete")
+            }))
     } else {
         row().key("use").gap(8.0).center_y()
-            .child(button(p, "use-model", "Use", false, move |ui: &mut Ui, _| ui.change(|s| match kind {
-                Kind::Stt => s.stt_model = id.into(),
-                Kind::Llm => s.llm_model = id.into(),
-                Kind::Vad => {}
-            })))
-            .child(rune_kit::IconButton::new(&I_TRASH).label(format!("Delete {}", m.name)).on_press(move |ui: &mut Ui| ui.send(Cmd::DeleteModel(id.into()))).build(&p.k).key("delete"))
+            .child(button(p, "use-model", "Use", false, move |ui: &mut Ui, _| {
+                ui.change(|s| match kind {
+                    Kind::Stt => s.stt_model = id.into(),
+                    Kind::Llm => s.llm_model = id.into(),
+                    Kind::Vad => {}
+                })
+            }))
+            .child(
+                rune_kit::IconButton::new(&I_TRASH)
+                    .label(format!("Delete {}", m.name))
+                    .on_press(move |ui: &mut Ui| ui.send(Cmd::DeleteModel(id.into())))
+                    .build(&p.k)
+                    .key("delete"),
+            )
     };
 
-    row().key(format!("model-{}", m.id)).w_full().min_h(64.0).px(14.0).py(10.0).gap(14.0).center_y()
+    // Full-width download bar or error strip sits cleanly below the model metadata.
+    let download_strip: Option<El> = download.map(|d| {
+        if let Some(err) = &d.error {
+            row().key("dl-error").w_full().gap(8.0).center_y().px(10.0).py(7.0).radius(8.0)
+                .fill(p.tangerine.alpha(if p.dark { 0.14 } else { 0.09 }))
+                .child(el().key("dl-err-dot").size(6.0, 6.0).radius(3.0).fill(p.tangerine).a11y_hidden())
+                .child(text(err.clone()).key("dl-error-text").grow(1.0).shrink().min_w(0.0).wrap().font(SMALL).color(p.tangerine))
+        } else {
+            let frac = if d.total > 0 { d.done as f32 / d.total as f32 } else { 0.0 };
+            col().key("dl-progress").w_full().gap(6.0).pt(4.0)
+                .child(
+                    row().key("dl-progress-head").w_full().justify_between().center_y()
+                        .child(text(format!("Downloading… {:.0}%", frac * 100.0)).key("dl-pct").font(MONO).color(p.volt))
+                        .child(text(format!("{} of {}", mb(d.done), mb(d.total))).key("dl-bytes").font(MONO).color(p.muted())),
+                )
+                .child(bar(p, "dl-bar", frac, p.volt))
+        }
+    });
+
+    col().key(format!("model-{}", m.id)).w_full().px(14.0).py(12.0).gap(8.0)
         .role("group").label(m.name)
-        .child(col().key("model-text").grow(1.0).shrink().min_w(0.0).gap(4.0)
-            .child(row().key("model-head").gap(8.0).center_y()
-                .child(text(m.name).key("model-name").font(H2).color(p.t.text))
-                .children(recommended.then(|| chip(p, "rec", "Recommended", p.volt)))
-                .child(text(mb(m.size)).key("model-size").font(MONO).color(p.muted())))
-            .child(text(m.blurb).key("model-blurb").wrap().font(SMALL).color(p.muted()))
-            .child(row().key("model-meta").gap(14.0).center_y()
-                .child(row().key("speed").gap(6.0).center_y().child(text("Speed").key("speed-l").font(SMALL).color(p.muted())).child(dots(p, "speed-dots", m.speed, p.mint)))
-                .child(row().key("acc").gap(6.0).center_y().child(text("Accuracy").key("acc-l").font(SMALL).color(p.muted())).child(dots(p, "acc-dots", m.accuracy, p.volt)))
-                .child(text(m.license).key("model-license").font(SMALL).color(p.muted()))))
-        .child(action)
+        .child(
+            row().key("model-top").w_full().gap(14.0).center_y()
+                .child(
+                    col().key("model-text").grow(1.0).shrink().min_w(0.0).gap(5.0)
+                        .child(
+                            row().key("model-head").w_full().min_w(0.0).gap(8.0).center_y().flex_wrap()
+                                .child(text(m.name).key("model-name").font(H2).color(p.t.text))
+                                .children(recommended.then(|| chip(p, "rec", "Recommended", p.volt)))
+                                .child(text(mb(m.size)).key("model-size").font(MONO).color(p.muted())),
+                        )
+                        .child(text(m.blurb).key("model-blurb").w_full().wrap().font(SMALL).color(p.muted()))
+                        .child(
+                            row().key("model-meta").gap(14.0).center_y().flex_wrap()
+                                .child(row().key("speed").gap(6.0).center_y().child(text("Speed").key("speed-l").font(SMALL).color(p.muted())).child(dots(p, "speed-dots", m.speed, p.mint)))
+                                .child(row().key("acc").gap(6.0).center_y().child(text("Accuracy").key("acc-l").font(SMALL).color(p.muted())).child(dots(p, "acc-dots", m.accuracy, p.volt)))
+                                .child(
+                                    el().key("model-license-pill").h(18.0).px(6.0).center().radius(5.0).fill(p.surface_inset)
+                                        .child(text(m.license).key("model-license").font(MICRO_MONO).color(p.muted())),
+                                ),
+                        ),
+                )
+                .child(action),
+        )
+        .children(download_strip)
 }
 
 pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
@@ -116,7 +160,7 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
     let lang_select = rune_kit::Select::new("language", &labels)
         .label("Language")
         .current(Some(current))
-        .width(220.0)
+        .width(210.0)
         .open(ui.popup_is("language"))
         .on_toggle(|ui: &mut Ui| ui.toggle_popup("language"))
         .on_close(|ui: &mut Ui| ui.popup = None)
@@ -131,7 +175,7 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
         .on_pick(|ui: &mut Ui, i, _| ui.change(|s| s.accuracy = if i == 1 { sayzap_proto::Accuracy::Best } else { sayzap_proto::Accuracy::Fast }))
         .build(&p.k);
     let speech_settings = section(p, "speech-settings", "Recognition", vec![
-        row_item(p, "language-row", "Language", Some("Auto-detect handles 99 languages; picking yours is a little faster and steadier."), lang_select),
+        row_item(p, "language-row", "Language", Some("Auto-detect handles 99 languages; picking yours is slightly faster."), lang_select),
         row_item(p, "accuracy-row", "Decoding", Some("Most accurate uses beam search: slightly slower."), accuracy),
         toggle_row(p, "preview-toggle", "Live preview", Some("Show words in the floating bar as you speak."), ui.settings.live_preview, |ui: &mut Ui| ui.change(|s| s.live_preview = !s.live_preview)),
     ]);
@@ -153,12 +197,12 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
         row_item(p, "bench-row", "Speed test", Some(s.bench.as_deref().unwrap_or(&machine)), button(p, "bench", "Run", false, |ui: &mut Ui, _| ui.send(Cmd::Bench))),
     ]);
 
-    let body = col().key("models").w_full().gap(20.0)
+    let body = col().key("models").w_full().gap(18.0)
         .children(rec)
         .child(section(p, "stt-section", "Speech recognition", stt_rows))
         .child(speech_settings)
         .child(section(p, "llm-section", "Cleanup and rewrites", llm_rows))
         .child(hardware)
-        .child(text("Models download once from Hugging Face over HTTPS and are checked against a SHA-256 checksum before use. After that, everything runs offline.").key("models-privacy").wrap().font(SMALL).color(p.muted()));
+        .child(text("Models download once from Hugging Face over HTTPS and are verified against SHA-256 checksums before use. After that, everything runs offline.").key("models-privacy").wrap().font(SMALL).color(p.muted()));
     page(p, "page-models", "Models", "Everything runs on this computer. Bigger models are more accurate; smaller ones are faster.", body)
 }

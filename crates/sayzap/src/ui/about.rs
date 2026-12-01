@@ -1,42 +1,115 @@
-//! About: version, privacy, updates, licenses.
+//! About: version, open-source license, source link, updates, privacy and third-party notices.
 
-use rune::{El, col, row, text};
+use rune::{El, col, el, row, text};
+use rune_kit::ScrollBar;
 
 use super::brand::*;
 use crate::state::{Cmd, Ui};
 
 pub const NOTICES: &str = include_str!("../../../../THIRD_PARTY_NOTICES.md");
 
+const CREDITS: &[(&str, &str, &str)] = &[
+    ("OpenAI Whisper & whisper.cpp", "Speech recognition engine", "MIT"),
+    ("Qwen3.5 & llama.cpp", "On-device cleanup & rewrite models", "Apache-2.0 / MIT"),
+    ("Silero VAD v6.2", "Bundled voice-activity detection", "MIT"),
+    ("Rune", "Native GPU-rendered Rust UI framework", "MIT"),
+    ("Bricolage Grotesque, Inter & JetBrains Mono", "Bundled self-hosted typefaces", "OFL-1.1"),
+];
+
 pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
     let s = &ui.snap;
-    let update: El = match (&s.update, &s.update_status) {
-        (Some(u), _) if u.paid_upgrade => note(p, "update-note", &format!("Sayzap {} is out. It's a new major version, so it needs a new license.", u.version), p.volt),
-        (Some(u), _) => note_with(p, "update-note", &format!("Sayzap {} is available.", u.version), p.mint,
-            Some(cta(p, "update-install", "Get the update", |ui: &mut Ui, _| ui.send(Cmd::InstallUpdate)))),
-        (None, Some(msg)) => text(msg.clone()).key("update-status").font(SMALL).color(p.muted()),
-        _ => text("").key("update-status"),
+    let update: Option<El> = match (&s.update, &s.update_status) {
+        (Some(u), _) => Some(note_with(
+            p,
+            "update-note",
+            &format!("Sayzap {} is available. {}", u.version, u.notes.lines().next().unwrap_or("")),
+            p.mint,
+            Some(cta(p, "update-install", "Get the update", |ui: &mut Ui, _| ui.send(Cmd::InstallUpdate))),
+        )),
+        (None, Some(msg)) => Some(note(p, "update-status", msg, p.volt)),
+        _ => None,
     };
-    let head = row().key("about-head").gap(16.0).center_y()
-        .child(logo(p, 64.0))
-        .child(col().key("about-title").gap(4.0)
-            .child(text("Sayzap").key("about-name").font(DISPLAY).color(p.t.text))
-            .child(text(format!("Version {}{}", sayzap_core::APP_VERSION, if s.test_build { " · test build" } else { "" })).key("about-version").font(MONO).color(p.muted()))
-            .child(text(format!("Speech engine: whisper.cpp · Session: {}", s.session)).key("about-engine").font(SMALL).color(p.muted())));
+
+    let head = col()
+        .key("about-hero")
+        .w_full()
+        .radius(18.0)
+        .clip_rounded(18.0)
+        .fill(p.t.card)
+        .border(p.hair, p.t.card_border)
+        .child(spectrum_bar("about-spectrum", 3.0))
+        .child(
+            col().key("about-hero-inner").w_full().padding(20.0).gap(16.0)
+                .child(
+                    row().key("about-head").w_full().gap(16.0).center_y().flex_wrap()
+                        .child(logo(p, 62.0))
+                        .child(
+                            col().key("about-title").grow(1.0).min_w(0.0).gap(5.0)
+                                .child(
+                                    row().key("about-name-row").gap(10.0).center_y().flex_wrap()
+                                        .child(text("Sayzap").key("about-name").font(DISPLAY).color(p.t.text))
+                                        .child(chip(p, "about-foss", "Free and open source (MIT)", p.mint)),
+                                )
+                                .child(text(format!("Version {} · Speech engine: whisper.cpp · Session: {}", sayzap_core::APP_VERSION, s.session)).key("about-version").font(MONO).color(p.muted())),
+                        ),
+                )
+                .child(
+                    row().key("about-actions").gap(8.0).flex_wrap()
+                        .child(button(p, "check-updates", "Check for updates", true, |ui: &mut Ui, _| ui.send(Cmd::CheckUpdates)))
+                        .child(button(p, "source-code", "View source on GitHub", false, |ui: &mut Ui, _| ui.send(Cmd::OpenUrl(sayzap_core::SOURCE_URL.into()))))
+                        .child(button(p, "website", "Website", false, |ui: &mut Ui, _| ui.send(Cmd::OpenUrl(sayzap_core::SITE_URL.into()))))
+                        .child(button(p, "privacy-policy", "Privacy policy", false, |ui: &mut Ui, _| ui.send(Cmd::OpenUrl(format!("{}/privacy/", sayzap_core::SITE_URL)))))
+                        .child(button(p, "logs", "Show logs", false, |ui: &mut Ui, _| ui.send(Cmd::RevealLogs))),
+                ),
+        );
+
     let privacy = section(p, "privacy", "Privacy", vec![
         col().key("privacy-body").w_full().padding(14.0).gap(6.0)
             .child(text("Your voice and your words never leave this computer. No account, no telemetry, no analytics.").key("privacy-1").wrap().font(BODY).color(p.t.text))
             .child(text("Sayzap only goes online to download the models you choose (from Hugging Face) and, if you leave it on, to check GitHub Releases for updates.").key("privacy-2").wrap().font(SMALL).color(p.muted())),
     ]);
-    let actions = row().key("about-actions").gap(8.0).flex_wrap()
-        .child(button(p, "check-updates", "Check for updates", false, |ui: &mut Ui, _| ui.send(Cmd::CheckUpdates)))
-        .child(button(p, "website", "Website", false, |ui: &mut Ui, _| ui.send(Cmd::OpenUrl(sayzap_core::SITE_URL.into()))))
-        .child(button(p, "privacy-policy", "Privacy policy", false, |ui: &mut Ui, _| ui.send(Cmd::OpenUrl(format!("{}/privacy/", sayzap_core::SITE_URL)))))
-        .child(button(p, "logs", "Show logs", false, |ui: &mut Ui, _| ui.send(Cmd::RevealLogs)));
-    let notices = section(p, "notices", "Open-source software", vec![
-        col().key("notices-body").w_full().h(220.0).min_h(0.0).scroll(rune::ScrollSpec::default()).padding(14.0)
-            .child(text(NOTICES).key("notices-text").w_full().wrap().font(MONO).color(p.muted()).selectable(true)),
+
+    let credit_rows: Vec<El> = CREDITS
+        .iter()
+        .enumerate()
+        .map(|(i, (name, desc, lic))| {
+            row_item(
+                p,
+                &format!("credit-{i}"),
+                name,
+                Some(desc),
+                el().key("credit-lic").h(22.0).px(8.0).center().radius(6.0).fill(p.surface_inset)
+                    .child(text(*lic).font(MICRO_MONO).color(p.muted())),
+            )
+        })
+        .collect();
+    let credits = section(p, "credits", "Built with open source", credit_rows);
+
+    let notices = section(p, "notices", "Full third-party notices", vec![
+        col().key("notices-wrap").w_full().padding(10.0).child(
+            col().key("notices-body")
+                .w_full()
+                .h(180.0)
+                .min_h(0.0)
+                .radius(10.0)
+                .clip_rounded(10.0)
+                .fill(p.surface_inset)
+                .border(p.hair, p.t.separator)
+                .scroll(rune::ScrollSpec::default())
+                .child(
+                    col().key("notices-pad").w_full().padding(14.0)
+                        .child(text(NOTICES).key("notices-text").w_full().wrap().font(MONO).color(p.muted()).selectable(true)),
+                )
+                .scroll_bar(&p.k),
+        ),
     ]);
-    let body = col().key("about").w_full().gap(20.0).child(head).child(update).child(actions).child(privacy).child(notices)
-        .child(text("© 2026 Sayzap. Built with Rune — native, GPU-rendered, no Electron.").key("about-copyright").font(SMALL).color(p.muted()));
+
+    let body = col().key("about").w_full().gap(18.0)
+        .child(head)
+        .children(update)
+        .child(privacy)
+        .child(credits)
+        .child(notices)
+        .child(text("© 2026 nearbycoder and contributors · MIT License. Built with Rune — native, GPU-rendered, no Electron.").key("about-copyright").font(SMALL).color(p.muted()));
     page(p, "page-about", "About", "", body)
 }

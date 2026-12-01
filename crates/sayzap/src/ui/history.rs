@@ -1,7 +1,7 @@
 //! History: every dictation, searchable, kept only on this computer.
 
 use chrono::{DateTime, Local, Utc};
-use rune::{El, col, icon, row, text};
+use rune::{El, col, el, icon, row, text};
 
 use super::brand::*;
 use crate::state::{Cmd, Ui};
@@ -37,6 +37,14 @@ pub fn visible(ui: &Ui) -> Vec<&sayzap_core::history::Entry> {
 
 pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
     let entries = visible(ui);
+    let total = ui.history.len();
+    let shown = entries.len();
+    let count_label = if ui.history_query.text.trim().is_empty() {
+        format!("{total} dictation{}", if total == 1 { "" } else { "s" })
+    } else {
+        format!("{shown} of {total}")
+    };
+
     let search = row()
         .key("history-tools")
         .w_full()
@@ -52,15 +60,25 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
                 .key("history-search")
                 .grow(1.0),
         )
+        .children((total > 0).then(|| {
+            el().key("history-count-pill").h(26.0).px(9.0).center().radius(7.0).fill(p.surface_inset)
+                .child(text(count_label).key("history-count").font(MONO).color(p.muted()))
+        }))
         .child(button(p, "history-clear", "Clear all", false, |ui: &mut Ui, _| ui.confirm_clear = true));
 
     let list: El = if ui.history.is_empty() {
-        col().key("history-empty").w_full().padding(32.0).gap(8.0).center().radius(16.0).fill(p.t.card).border(p.hair, p.t.card_border)
-            .child(icon(&I_HISTORY, 24.0).color(p.muted()))
+        col().key("history-empty").w_full().padding(36.0).gap(10.0).center().radius(16.0).fill(p.t.card).border(p.hair, p.t.card_border)
+            .child(el().size(48.0, 48.0).radius(14.0).center().fill(p.volt.alpha(if p.dark { 0.16 } else { 0.09 })).child(icon(&I_HISTORY, 22.0).color(p.volt)).a11y_hidden())
             .child(text("Nothing here yet").key("empty-title").font(H2).color(p.t.text))
-            .child(text(if ui.settings.history_enabled { "Your dictations will show up here. They never leave this computer." } else { "History is turned off in Settings." }).key("empty-body").font(BODY).color(p.muted()))
+            .child(text(if ui.settings.history_enabled {
+                "Your dictations will show up here. Everything stays on this computer."
+            } else {
+                "History is turned off in Settings."
+            }).key("empty-body").wrap().align(rune::Align::Center).font(BODY).color(p.muted()))
     } else if entries.is_empty() {
-        text("No dictations match your search.").key("history-nomatch").font(BODY).color(p.muted())
+        col().key("history-nomatch").w_full().padding(28.0).gap(6.0).center().radius(14.0).fill(p.t.card).border(p.hair, p.t.card_border)
+            .child(text("No dictations match your search.").key("nomatch-title").font(H2).color(p.t.text))
+            .child(text("Try a shorter keyword or clear the search box.").key("nomatch-sub").font(SMALL).color(p.muted()))
     } else {
         let mut l = col().key("history-list").role("list").label("Dictations").w_full().gap(10.0);
         for e in entries {
@@ -72,25 +90,35 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
                     .role("listitem")
                     .label(e.text.clone())
                     .w_full()
-                    .gap(8.0)
-                    .padding(14.0)
+                    .gap(10.0)
+                    .padding(16.0)
                     .radius(14.0)
                     .fill(p.t.card)
                     .border(p.hair, p.t.card_border)
                     .child(
-                        row().key("entry-head").w_full().gap(8.0).center_y()
+                        row().key("entry-head").w_full().gap(8.0).center_y().flex_wrap()
                             .child(text(when(&e.at)).key("entry-when").font(MONO).color(p.muted()))
                             .children(e.app.as_ref().map(|a| chip(p, "entry-app", a, p.volt)))
-                            .child(chip(p, "entry-style", e.style.label(), p.pop))
+                            .child(chip(p, "entry-style", e.style.label(), style_tint(p, e.style)))
                             .children(e.language.as_ref().filter(|l| l.as_str() != "en").map(|l| chip(p, "entry-lang", &l.to_uppercase(), p.mint)))
                             .child(spacer())
                             .child(
-                                rune_kit::IconButton::new(&I_COPY).label("Copy").on_press_tx(move |ui: &mut Ui, _| ui.send(Cmd::Copy(txt.clone()))).build(&p.k).key("entry-copy"),
+                                rune_kit::IconButton::new(&I_COPY)
+                                    .label("Copy")
+                                    .on_press_tx(move |ui: &mut Ui, _| ui.send(Cmd::Copy(txt.clone())))
+                                    .build(&p.k)
+                                    .key("entry-copy"),
                             )
-                            .child(rune_kit::IconButton::new(&I_TRASH).label("Delete").on_press_tx(move |ui: &mut Ui, _| {
-                                ui.history.retain(|h| h.id != id);
-                                ui.send(Cmd::HistoryDelete(id));
-                            }).build(&p.k).key("entry-delete")),
+                            .child(
+                                rune_kit::IconButton::new(&I_TRASH)
+                                    .label("Delete")
+                                    .on_press_tx(move |ui: &mut Ui, _| {
+                                        ui.history.retain(|h| h.id != id);
+                                        ui.send(Cmd::HistoryDelete(id));
+                                    })
+                                    .build(&p.k)
+                                    .key("entry-delete"),
+                            ),
                     )
                     .child(text(e.text.clone()).key("entry-text").w_full().wrap().max_lines(6).font(BODY).color(p.t.text).selectable(true)),
             );
@@ -106,11 +134,17 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
             "This deletes every saved dictation from this computer. It can't be undone.",
             row().key("dialog-actions").w_full().gap(8.0).justify_end()
                 .child(button(p, "clear-cancel", "Cancel", false, |ui: &mut Ui, _| ui.confirm_clear = false))
-                .child(rune_kit::Button::new("Delete everything").variant(rune_kit::ButtonVariant::Danger).on_press_tx(|ui: &mut Ui, _| {
-                    ui.confirm_clear = false;
-                    ui.history.clear();
-                    ui.send(Cmd::HistoryClear);
-                }).build(&p.k).key("clear-confirm")),
+                .child(
+                    rune_kit::Button::new("Delete everything")
+                        .variant(rune_kit::ButtonVariant::Danger)
+                        .on_press_tx(|ui: &mut Ui, _| {
+                            ui.confirm_clear = false;
+                            ui.history.clear();
+                            ui.send(Cmd::HistoryClear);
+                        })
+                        .build(&p.k)
+                        .key("clear-confirm"),
+                ),
             |ui| ui.confirm_clear = false,
         ));
     }

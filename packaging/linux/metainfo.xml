@@ -4,7 +4,7 @@
   <name>Sayzap</name>
   <summary>On-device voice dictation for any app</summary>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>LicenseRef-proprietary</project_license>
+  <project_license>MIT</project_license>
   <description>
     <p>Hold a key, speak, and clean, punctuated text appears in whatever app has focus. Speech recognition and AI cleanup run locally — nothing leaves your computer.</p>
   </description>

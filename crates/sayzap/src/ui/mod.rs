@@ -4,7 +4,6 @@ pub mod about;
 pub mod brand;
 pub mod history;
 pub mod home;
-pub mod license;
 pub mod models;
 pub mod onboarding;
 pub mod settings;
@@ -15,7 +14,7 @@ use rune::tok::space;
 use rune::{Color, Cx, El, col, el, icon, row, text};
 use sayzap_core::settings::Theme;
 
-use crate::state::{Cmd, LicenseView, Page, Ui};
+use crate::state::{Page, Ui};
 use brand::*;
 
 pub fn dark(ui: &Ui, cx: &Cx<Ui>) -> bool {
@@ -45,7 +44,6 @@ pub fn view(ui: &Ui, cx: &mut Cx<Ui>) -> El {
                     Page::Vocabulary => vocab::view(ui, &p, &mut overlays),
                     Page::Models => models::view(ui, &p, &mut overlays),
                     Page::Settings => settings::view(ui, &p, &mut overlays),
-                    Page::License => license::view(ui, &p, &mut overlays),
                     Page::About => about::view(ui, &p, &mut overlays),
                 }),
             ),
@@ -61,7 +59,7 @@ fn status_line(ui: &Ui, p: &Paint) -> (String, Color) {
     }
     if let Some((id, d)) = s.downloads.iter().find(|(_, d)| d.error.is_none()) {
         let pct = if d.total > 0 { d.done * 100 / d.total } else { 0 };
-        let name = sayzap_core::models::get(id).map(|m| m.name).unwrap_or("model");
+        let name = short_model_name(id);
         return (format!("Downloading {name} · {pct}%"), p.volt);
     }
     if let Some(e) = &s.engine.error {
@@ -79,9 +77,22 @@ fn status_line(ui: &Ui, p: &Paint) -> (String, Color) {
     ("Starting…".into(), p.muted())
 }
 
+fn short_model_name(id: &str) -> &'static str {
+    match id {
+        "whisper-base" => "Whisper Base",
+        "whisper-small" => "Whisper Small",
+        "whisper-turbo" => "Whisper v3 Turbo",
+        "whisper-turbo-q8" => "Whisper Turbo Q8",
+        "qwen3.5-0.8b" => "Qwen3.5 0.8B",
+        "qwen3.5-2b" => "Qwen3.5 2B",
+        "qwen3.5-4b" => "Qwen3.5 4B",
+        _ => sayzap_core::models::get(id).map(|m| m.name).unwrap_or("Model"),
+    }
+}
+
 fn sidebar(ui: &Ui, p: &Paint) -> El {
     let (status, tint) = status_line(ui, p);
-    let mut nav = col().key("nav").role("list").label("Sections").gap(2.0).focus_group();
+    let mut nav = col().key("nav").role("list").label("Sections").gap(3.0).focus_group();
     for page in Page::ALL {
         let selected = ui.page == page;
         let ico: &'static rune::Icon = match page {
@@ -91,7 +102,6 @@ fn sidebar(ui: &Ui, p: &Paint) -> El {
             Page::Vocabulary => &I_VOCAB,
             Page::Models => &I_MODELS,
             Page::Settings => &I_SETTINGS,
-            Page::License => &I_KEY,
             Page::About => &I_INFO,
         };
         nav = nav.child(
@@ -102,12 +112,14 @@ fn sidebar(ui: &Ui, p: &Paint) -> El {
                 .focusable(true)
                 .focus_selected(selected)
                 .current_if(selected)
-                .h(32.0)
-                .px(10.0)
+                .h(35.0)
+                .pl(if selected { 7.0 } else { 10.0 })
+                .pr(10.0)
                 .gap(10.0)
                 .center_y()
-                .radius(8.0)
-                .fill(if selected { p.volt.alpha(if p.dark { 0.22 } else { 0.12 }) } else { Color::TRANSPARENT })
+                .radius(9.0)
+                .fill(if selected { p.volt.alpha(if p.dark { 0.20 } else { 0.12 }) } else { Color::TRANSPARENT })
+                .border(if selected { p.hair } else { 0.0 }, p.volt.alpha(if p.dark { 0.28 } else { 0.18 }))
                 .hover(p.t.hover)
                 .press(p.t.press)
                 .cursor(rune::Cursor::Pointer)
@@ -115,58 +127,99 @@ fn sidebar(ui: &Ui, p: &Paint) -> El {
                     ui.page = page;
                     ui.popup = None;
                 })
+                .children(selected.then(|| {
+                    el().key("nav-pill")
+                        .w(3.0)
+                        .h(16.0)
+                        .radius(1.5)
+                        .linear_gradient(std::f32::consts::PI, &[(0.0, c("#7C5CFF")), (1.0, c("#FF4D8D"))])
+                        .a11y_hidden()
+                }))
                 .child(icon(ico, 16.0).color(if selected { p.volt } else { p.muted() }))
-                .child(text(page.title()).key("nav-label").font(if selected { rune::TextStyle::new(13.0, 600.0) } else { BODY }).color(p.t.text).a11y_hidden()),
+                .child(text(page.title()).key("nav-label").font(if selected { rune::TextStyle::new(13.0, 650.0) } else { BODY }).color(if selected { p.t.text } else { p.t.text.alpha(0.86) }).a11y_hidden()),
         );
     }
-    let license = license_badge(ui, p);
+    let footer = engine_badge(ui, p);
     col()
         .key("sidebar")
         .role("navigation")
         .label("Sayzap")
-        .w(212.0)
+        .w(218.0)
         .h_full()
         .fill(p.sidebar)
         .px(12.0)
-        .pt(18.0)
+        .pt(if cfg!(target_os = "macos") { 44.0 } else { 18.0 })
         .pb(14.0)
         .gap(14.0)
         .child(
             row().key("brand").gap(10.0).center_y().px(4.0)
-                .child(logo(p, 30.0))
-                .child(text("sayzap").key("wordmark").font(rune::TextStyle::new(20.0, 800.0).family(rune::Family::Named("Bricolage Grotesque")).tracking(-0.3)).color(p.t.text)),
+                .child(logo(p, 32.0))
+                .child(text("sayzap").key("wordmark").font(rune::TextStyle::new(20.0, 800.0).family(rune::Family::Named("Bricolage Grotesque")).tracking(-0.4)).color(p.t.text)),
         )
         .child(
-            row().key("status").role("status").label(format!("Status: {status}")).gap(8.0).center_y().px(6.0).live_region(rune::LiveRegion::Polite)
+            row()
+                .key("status")
+                .role("status")
+                .label(format!("Status: {status}"))
+                .w_full()
+                .gap(8.0)
+                .px(10.0)
+                .py(7.0)
+                .center_y()
+                .radius(10.0)
+                .fill(tint.alpha(if p.dark { 0.13 } else { 0.09 }))
+                .border(p.hair, tint.alpha(if p.dark { 0.28 } else { 0.22 }))
+                .live_region(rune::LiveRegion::Polite)
                 .child(el().key("status-dot").size(8.0, 8.0).radius(4.0).fill(tint).a11y_hidden())
-                .child(text(status).key("status-text").truncate().font(SMALL).color(p.muted()).a11y_hidden()),
+                .child(text(status).key("status-text").grow(1.0).shrink().min_w(0.0).truncate().font(rune::TextStyle::new(12.0, 550.0)).color(p.t.text).a11y_hidden()),
         )
         .child(nav)
         .child(spacer())
-        .child(license)
+        .child(footer)
 }
 
-fn license_badge(ui: &Ui, p: &Paint) -> El {
-    let (title, detail, show_buy) = match &ui.snap.license {
-        Some(LicenseView::Licensed { email, test, .. }) => (if *test { "Licensed (test key)".to_string() } else { "Licensed".to_string() }, email.clone(), false),
-        Some(LicenseView::Trial { days_left }) => (format!("Trial · {days_left} day{} left", if *days_left == 1 { "" } else { "s" }), "Everything included".into(), true),
-        Some(LicenseView::Free { seconds_left }) => ("Free plan".into(), format!("{} of 5:00 left today", sayzap_core::licensing::mmss(*seconds_left)), true),
-        None => ("".into(), "".into(), false),
-    };
+fn engine_badge(ui: &Ui, p: &Paint) -> El {
+    let model = ui
+        .snap
+        .engine
+        .stt
+        .as_deref()
+        .map(short_model_name)
+        .unwrap_or("Local engine");
+    let backend = ui.snap.engine.gpu_backend.as_deref().unwrap_or("CPU");
     col()
-        .key("license-badge")
+        .key("engine-badge")
+        .role("button")
+        .label(format!("{model}, {backend}, Free and open source"))
+        .focusable(true)
+        .press_on_return()
         .w_full()
-        .gap(8.0)
+        .gap(6.0)
         .padding(12.0)
         .radius(12.0)
         .fill(p.t.card)
         .border(p.hair, p.t.card_border)
-        .child(text(title).key("license-title").font(rune::TextStyle::new(12.5, 650.0)).color(p.t.text))
-        .child(text(detail).key("license-detail").truncate().font(SMALL).color(p.muted()))
-        .children(show_buy.then(|| {
-            cta(p, "sidebar-buy", "Buy Sayzap — $49", |ui: &mut Ui, _| ui.send(Cmd::OpenUrl(sayzap_core::BUY_URL.into())))
-        }))
-        .on_press(|ui: &mut Ui| ui.page = Page::License)
+        .hover(p.t.hover)
+        .child(
+            row().key("engine-badge-head").gap(6.0).center_y()
+                .child(icon(&I_SHIELD, 13.0).color(p.mint))
+                .child(text("100% on-device").key("engine-badge-title").font(rune::TextStyle::new(12.0, 650.0)).color(p.t.text).a11y_hidden()),
+        )
+        .child(text(model).key("engine-badge-detail").truncate().font(SMALL).color(p.muted()).a11y_hidden())
+        .child(
+            row().key("engine-badge-meta").gap(6.0).center_y()
+                .child(
+                    el().key("engine-backend-pill")
+                        .h(18.0)
+                        .px(6.0)
+                        .center()
+                        .radius(5.0)
+                        .fill(p.mint.alpha(if p.dark { 0.16 } else { 0.11 }))
+                        .child(text(backend).key("engine-backend-text").font(MICRO_MONO).color(p.mint).a11y_hidden()),
+                )
+                .child(text(format!("v{} · MIT", sayzap_core::APP_VERSION)).key("engine-badge-ver").font(MICRO_MONO).color(p.muted()).a11y_hidden()),
+        )
+        .on_press(|ui: &mut Ui| ui.page = Page::About)
         .cursor(rune::Cursor::Pointer)
         .mt(space::S1)
 }
@@ -178,19 +231,19 @@ pub fn modal(p: &Paint, key: &'static str, title: &str, body: &str, actions: El,
         .w_full()
         .h_full()
         .center()
-        .fill(Color::BLACK.alpha(0.36))
+        .fill(Color::BLACK.alpha(0.42))
         .child(
             col().key(key)
                 .role("dialog")
                 .label(title.to_string())
                 .modal(true, dismiss)
-                .w(380.0)
+                .w(400.0)
                 .padding(24.0)
-                .gap(12.0)
+                .gap(14.0)
                 .fill(p.t.card)
-                .radius(16.0)
-                .border(p.hair, p.t.card_border)
-                .shadow(12.0, 36.0, Color::BLACK.alpha(0.3))
+                .radius(18.0)
+                .border(1.0, p.t.card_border)
+                .shadow(16.0, 40.0, Color::BLACK.alpha(0.36))
                 .child(text(title.to_string()).key("dialog-title").role("heading").level(2).font(H2).color(p.t.text))
                 .child(text(body.to_string()).key("dialog-body").w_full().wrap().font(BODY).color(p.muted()))
                 .child(actions),

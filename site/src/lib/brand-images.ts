@@ -1,8 +1,8 @@
 /**
- * Build-time image generation (runs only inside Astro endpoints during `astro build` / `astro dev`).
+ * Build-time image generation (runs only inside Astro endpoints or build scripts).
  *  - Icons are rasterized from the brand mark (assets/brand/sayzap-icon.svg, copied to src/assets/).
- *  - OG cards are laid out with satori (text becomes vector paths using the real brand fonts)
- *    and rasterized to PNG with sharp.
+ *  - OG cards and the 1280×640 GitHub social preview are laid out with satori (text becomes vector
+ *    paths using the real brand fonts) and rasterized to PNG with sharp.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -54,7 +54,7 @@ export async function iconIco(sizes = [16, 32, 48]): Promise<Buffer> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// OG cards
+// OG card (1200×630) & GitHub social preview (1280×640)
 // ---------------------------------------------------------------------------------------------
 type Node = { type: string; props: Record<string, unknown> & { children?: unknown } };
 const h = (type: string, style: Record<string, unknown>, children?: unknown, extra: Record<string, unknown> = {}): Node => ({
@@ -92,9 +92,8 @@ function waveColor(p: number) {
   return WAVE[Math.min(WAVE.length - 1, Math.round(p * (WAVE.length - 1)))];
 }
 
-/** 1200px-wide waveform strip: 60 bars × 12px + 59 gaps × 8px = 1192px. */
-function waveform(height: number, seed: number): Node {
-  const count = 60;
+function waveform(width: number, cardHeight: number, height: number, seed: number): Node {
+  const count = Math.floor((width - 16) / 20);
   const bars: Node[] = [];
   for (let i = 0; i < count; i++) {
     const p = i / (count - 1);
@@ -112,7 +111,16 @@ function waveform(height: number, seed: number): Node {
   }
   return h(
     'div',
-    { position: 'absolute', left: 4, top: 630 - height / 2 - 10, width: 1192, height, display: 'flex', alignItems: 'center', gap: 8 },
+    {
+      position: 'absolute',
+      left: 8,
+      top: cardHeight - height / 2 - 10,
+      width: width - 16,
+      height,
+      display: 'flex',
+      alignItems: 'center',
+      gap: 8,
+    },
     bars,
   );
 }
@@ -141,7 +149,8 @@ function hudPill(): Node {
       padding: '0 26px 0 14px',
       borderRadius: 999,
       backgroundColor: 'rgba(15,14,20,0.92)',
-      border: '2px solid rgba(255,255,255,0.14)',
+      border: '2px solid rgba(255,255,255,0.16)',
+      boxShadow: '0 20px 50px rgba(0,0,0,0.5)',
     },
     [
       h('div', {
@@ -164,80 +173,47 @@ function logo(size: number): Node {
   });
 }
 
-export type OgVariant = 'home' | 'buy';
-
-export async function ogPng(variant: OgVariant): Promise<Buffer> {
-  const isBuy = variant === 'buy';
-  const headline: Node = isBuy
-    ? h('div', { display: 'flex', flexDirection: 'column' }, [
-        h('div', { display: 'flex', alignItems: 'flex-end', gap: 24 }, [
-          h('div', { fontSize: 190, fontWeight: 800, letterSpacing: -10, lineHeight: 0.82, color: '#FBF8F3' }, '$49'),
-          h('div', { display: 'flex', flexDirection: 'column', gap: 10, paddingBottom: 10 }, [
-            h(
-              'div',
-              { fontSize: 56, fontWeight: 800, color: '#BCB6CC', textDecoration: 'line-through', textDecorationColor: '#FF4D8D' },
-              '$69',
-            ),
-            h(
-              'div',
-              {
-                display: 'flex',
-                padding: '6px 14px',
-                borderRadius: 999,
-                backgroundColor: '#FF4D8D',
-                color: '#0F0E14',
-                fontFamily: 'Mono',
-                fontSize: 20,
-                fontWeight: 700,
-                letterSpacing: 1,
-              },
-              'LAUNCH PRICE',
-            ),
-          ]),
-        ]),
-        h('div', { fontSize: 76, fontWeight: 800, letterSpacing: -3, color: '#FFD23F', marginTop: 18 }, 'Once. Yours forever.'),
-      ])
-    : h('div', { display: 'flex', flexDirection: 'column', lineHeight: 0.9 }, [
-        h('div', { fontSize: 126, fontWeight: 800, letterSpacing: -6, color: '#FBF8F3' }, 'Say it.'),
-        h('div', { fontSize: 126, fontWeight: 800, letterSpacing: -6, color: '#FFD23F' }, 'Zap.'),
-        h('div', { fontSize: 126, fontWeight: 800, letterSpacing: -6, color: '#FBF8F3' }, 'It’s typed.'),
-      ]);
-
-  const sub = isBuy
-    ? 'All 1.x updates · 3 of your computers · Windows, macOS & Linux'
-    : 'On-device dictation · Windows · macOS · Linux · Pay once';
+export async function renderBrandCard(width = 1200, height = 630): Promise<Buffer> {
+  const padX = Math.round((width - 1072) / 2);
+  const headline = h('div', { display: 'flex', flexDirection: 'column', lineHeight: 0.9 }, [
+    h('div', { fontSize: 124, fontWeight: 800, letterSpacing: -6, color: '#FBF8F3' }, 'Say it.'),
+    h('div', { fontSize: 124, fontWeight: 800, letterSpacing: -6, color: '#FFD23F' }, 'Zap.'),
+    h('div', { fontSize: 124, fontWeight: 800, letterSpacing: -6, color: '#FBF8F3' }, 'It’s typed.'),
+  ]);
 
   const badge = h(
     'div',
     {
       display: 'flex',
+      alignItems: 'center',
+      gap: 10,
       flexShrink: 0,
-      padding: '10px 20px',
+      padding: '10px 22px',
       borderRadius: 999,
-      backgroundColor: '#FFD23F',
+      backgroundColor: '#2EE6A6',
       color: '#0F0E14',
       border: '3px solid #0F0E14',
       fontFamily: 'Mono',
       fontWeight: 700,
-      fontSize: 22,
+      fontSize: 20,
       letterSpacing: 1,
     },
-    isBuy ? 'NO SUBSCRIPTION' : '$49 · PAY ONCE',
+    'FREE · OPEN SOURCE (MIT)',
   );
 
   const tree = h(
     'div',
     {
       position: 'relative',
-      width: 1200,
-      height: 630,
+      width,
+      height,
       display: 'flex',
       flexDirection: 'column',
-      padding: '54px 64px 0',
+      padding: `52px ${padX}px 0`,
       overflow: 'hidden',
       backgroundColor: '#0F0E14',
       backgroundImage:
-        'radial-gradient(circle at 8% 0%, rgba(124,92,255,0.55), rgba(15,14,20,0) 45%), radial-gradient(circle at 100% 70%, rgba(255,77,141,0.38), rgba(15,14,20,0) 45%)',
+        'radial-gradient(circle at 8% 0%, rgba(124,92,255,0.58), rgba(15,14,20,0) 46%), radial-gradient(circle at 98% 72%, rgba(255,77,141,0.40), rgba(15,14,20,0) 48%), radial-gradient(circle at 55% 100%, rgba(46,230,166,0.18), rgba(15,14,20,0) 40%)',
       fontFamily: 'Bricolage',
       color: '#FBF8F3',
     },
@@ -249,15 +225,30 @@ export async function ogPng(variant: OgVariant): Promise<Buffer> {
         ]),
         badge,
       ]),
-      h('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: 1072, marginTop: 34 }, [
+      h('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: 1072, marginTop: 32 }, [
         headline,
-        isBuy ? h('div', { display: 'flex' }) : h('div', { display: 'flex', flexShrink: 0, marginTop: 150 }, [hudPill()]),
+        h('div', { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 16, marginTop: 110 }, [
+          hudPill(),
+          h(
+            'div',
+            { fontFamily: 'Mono', fontSize: 18, fontWeight: 700, color: '#2EE6A6', letterSpacing: 1 },
+            'NO ACCOUNT · NO TELEMETRY · 100% LOCAL',
+          ),
+        ]),
       ]),
-      h('div', { display: 'flex', marginTop: isBuy ? 44 : 26, fontFamily: 'Mono', fontSize: 24, fontWeight: 700, color: '#BCB6CC', letterSpacing: 0.5 }, sub),
-      waveform(84, isBuy ? 2.3 : 0.7),
+      h(
+        'div',
+        { display: 'flex', marginTop: 28, fontFamily: 'Mono', fontSize: 22, fontWeight: 700, color: '#BCB6CC', letterSpacing: 0.4 },
+        'On-device voice dictation · Windows · macOS · Linux · Rust + Rune',
+      ),
+      waveform(width, height, 84, 0.7),
     ],
   );
 
-  const svg = await satori(tree as unknown as Parameters<typeof satori>[0], { width: 1200, height: 630, fonts: fonts() });
+  const svg = await satori(tree as unknown as Parameters<typeof satori>[0], { width, height, fonts: fonts() });
   return sharp(Buffer.from(svg)).flatten({ background: '#0F0E14' }).png({ compressionLevel: 9 }).toBuffer();
+}
+
+export async function ogPng(): Promise<Buffer> {
+  return renderBrandCard(1200, 630);
 }

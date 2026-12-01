@@ -1,6 +1,6 @@
 [package]
 name = "sayzap-keygen"
-description = "Developer tool: generate keypairs, sign test licenses and update manifests"
+description = "Developer tool: generate update signing keypairs and sign update manifests"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,7 +11,6 @@ name = "sayzap-keygen"
 path = "src/main.rs"
 
 [dependencies]
-sayzap-license.workspace = true
 ed25519-dalek = { workspace = true, features = ["rand_core"] }
 rand_core.workspace = true
 hex.workspace = true

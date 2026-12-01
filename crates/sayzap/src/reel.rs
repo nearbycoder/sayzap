@@ -160,7 +160,7 @@ fn window(r: &Reel) -> El {
             .child(text("Team chat").key("app").font(META).color(c("#8A8496"))))
         .child(col().key("messages").gap(14.0).padding(18.0).grow(1.0).w_full()
             .child(message("m1", "M", "#FF8A3D", "Maya", "10:41", "Is Tuesday still realistic for the launch?"))
-            .child(message("m2", "M", "#FF8A3D", "Maya", "10:42", "QA found two more bugs in checkout.")))
+            .child(message("m2", "M", "#FF8A3D", "Maya", "10:42", "QA found two more bugs in the search bar.")))
         .child(el().key("composer-wrap").px(14.0).pb(14.0).w_full()
             .child(el().key("composer").h(44.0).w_full().radius(10.0)
                 .border(1.5, c("#B7A6FF"))

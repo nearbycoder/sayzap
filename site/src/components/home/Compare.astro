@@ -13,13 +13,13 @@ const breakdown = (p: (typeof PLANS)[number], m: number) =>
 
 <section class="section section--alt compare" aria-labelledby="compare-title" id="compare">
   <div class="wrap">
-    <SectionHead id="compare-title" index="07" kicker="Pay once">
-      <Fragment slot="title">Subscriptions add up.<br /><span class="grad-text">Sayzap doesn’t.</span></Fragment>
-      Here’s the math, using list prices from each product’s own pricing page. Price and billing model only — no other
-      claims.
+    <SectionHead id="compare-title" index="07" kicker="Zero subscription">
+      <Fragment slot="title">Subscriptions add up.<br /><span class="grad-text">Sayzap is $0.</span></Fragment>
+      Dictation runs on hardware you already own, so we don’t charge rent for it. Cost and billing model only — using
+      published individual-plan figures from each product’s own site.
     </SectionHead>
 
-    <div class="cost" data-cost>
+    <div class="cost" data-cost data-reveal>
       <div class="cost__controls">
         <label class="cost__label" for="cost-months">Months of dictation</label>
         <output class="cost__out" for="cost-months" data-cost-out>{START} months</output>
@@ -44,7 +44,7 @@ const breakdown = (p: (typeof PLANS)[number], m: number) =>
       <ul class="cost__legend" role="list">
         <li><span class="key key--low"></span>Cheapest listed billing option</li>
         <li><span class="key key--high"></span>Paying month-to-month</li>
-        <li><span class="key key--us"></span>Sayzap, one-time</li>
+        <li><span class="key key--us"></span>Sayzap ($0 · MIT open source)</li>
       </ul>
 
       <div class="plot">
@@ -57,26 +57,33 @@ const breakdown = (p: (typeof PLANS)[number], m: number) =>
               <div class="crow__head">
                 <span class="crow__name">{plan.name}</span>
                 <span class="crow__val num" data-val>
-                  {fmtRange(r)}
+                  {plan.id === 'sayzap' ? '$0 · Free forever' : fmtRange(r)}
                 </span>
               </div>
               <div class="crow__track" aria-hidden="true">
-                <span class="crow__high" data-high style={`width:${pct(r.high)}`} />
-                <span class="crow__low" data-low style={`width:${pct(r.low)}`} />
-                {plan.id === 'sayzap' && (
-                  <svg class="crow__bolt" style={`left:${pct(r.low)}`} viewBox="0 0 24 24" width="22" height="22">
-                    <path
-                      d="M14.2 1.8 6.4 13.4h5l-2.4 8.8 8.6-12.4h-5.2Z"
-                      fill="#FFD23F"
-                      stroke="#0F0E14"
-                      stroke-width="1.4"
-                      stroke-linejoin="round"
-                    />
-                  </svg>
+                {plan.id === 'sayzap' ? (
+                  <span class="crow__free">
+                    <span class="crow__pin" />
+                    <svg class="crow__bolt" viewBox="0 0 24 24" width="20" height="20">
+                      <path
+                        d="M14.2 1.8 6.4 13.4h5l-2.4 8.8 8.6-12.4h-5.2Z"
+                        fill="#FFD23F"
+                        stroke="#0F0E14"
+                        stroke-width="1.4"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                    <span class="crow__free-tag mono">MIT · NO SUBSCRIPTION</span>
+                  </span>
+                ) : (
+                  <>
+                    <span class="crow__high" data-high style={`width:${pct(r.high)}`} />
+                    <span class="crow__low" data-low style={`width:${pct(r.low)}`} />
+                  </>
                 )}
               </div>
               <p class="crow__note mono" data-note>
-                {plan.id === 'sayzap' ? 'one-time $49 at launch · $69 regular · no renewals' : breakdown(plan, START)}
+                {plan.id === 'sayzap' ? 'free & open source · unlimited on-device dictation · no account' : breakdown(plan, START)}
               </p>
             </div>
           ))
@@ -90,11 +97,11 @@ const breakdown = (p: (typeof PLANS)[number], m: number) =>
     <div class="tbl" role="region" aria-labelledby="cmp-caption" tabindex="0">
       <table>
         <caption id="cmp-caption">
-          Price comparison — list prices for individual plans, checked {COMPARISON.checkedOnLabel}
+          Cost comparison — published individual-plan figures, checked {COMPARISON.checkedOnLabel}
         </caption>
         <thead>
           <tr>
-            <th scope="col">Plan &amp; price</th>
+            <th scope="col">Plan &amp; billing</th>
             <th scope="col">1 year</th>
             <th scope="col">3 years</th>
           </tr>
@@ -105,7 +112,7 @@ const breakdown = (p: (typeof PLANS)[number], m: number) =>
               <tr class:list={[p.id === 'sayzap' && 'is-us']}>
                 <th scope="row">
                   <span class="tbl__name">{p.name}</span>
-                  <span class="tbl__price">{p.pricing}</span>
+                  <span class="tbl__billing">{p.billing}</span>
                 </th>
                 <td class="num">{fmtRange(planRange(p, 12)).replace('–', '–​')}</td>
                 <td class="num">{fmtRange(planRange(p, 36)).replace('–', '–​')}</td>
@@ -118,8 +125,9 @@ const breakdown = (p: (typeof PLANS)[number], m: number) =>
 
     <p class="sources">
       Sources: <a href={COMPARISON.sources[0].url} rel="noopener">{COMPARISON.sources[0].name}</a>,
-      <a href={COMPARISON.sources[1].url} rel="noopener">{COMPARISON.sources[1].name}</a> — checked {COMPARISON.checkedOnLabel}. List prices before tax; prices change, so check their sites for current
-      pricing. Ranges run from the cheapest listed billing option to paying monthly.
+      <a href={COMPARISON.sources[1].url} rel="noopener">{COMPARISON.sources[1].name}</a> — checked {COMPARISON.checkedOnLabel}.
+      Published figures before tax; check their sites for current rates. Ranges run from the cheapest listed billing option
+      to paying monthly.
     </p>
   </div>
 </section>
@@ -142,6 +150,7 @@ const breakdown = (p: (typeof PLANS)[number], m: number) =>
       range.setAttribute('aria-valuetext', label(m));
       range.style.setProperty('--p', `${((m - 1) / 35) * 100}%`);
       for (const plan of PLANS) {
+        if (plan.id === 'sayzap') continue;
         const row = root.querySelector<HTMLElement>(`[data-plan="${plan.id}"]`);
         if (!row) continue;
         const r = planRange(plan, m);
@@ -149,11 +158,9 @@ const breakdown = (p: (typeof PLANS)[number], m: number) =>
         row.querySelector<HTMLElement>('[data-high]')!.style.width = pct(r.high);
         row.querySelector<HTMLElement>('[data-val]')!.textContent =
           r.low === r.high ? usd(r.low) : `${usd(r.low)}–${usd(r.high)}`;
-        if (plan.id !== 'sayzap') {
-          row.querySelector<HTMLElement>('[data-note]')!.textContent = plan.options
-            .map((o) => `${o.label} ${usd(o.cost(m))}`)
-            .join(' · ');
-        }
+        row.querySelector<HTMLElement>('[data-note]')!.textContent = plan.options
+          .map((o) => `${o.label} ${usd(o.cost(m))}`)
+          .join(' · ');
       }
     };
     range.addEventListener('input', update);
@@ -163,7 +170,7 @@ const breakdown = (p: (typeof PLANS)[number], m: number) =>
 
 <style>
   .cost {
-    --c-us: #7c5cff;
+    --c-us: #2ee6a6;
     --c-low: #878199;
     --c-high: #d9d4e1;
     display: grid;
@@ -175,13 +182,13 @@ const breakdown = (p: (typeof PLANS)[number], m: number) =>
     box-shadow: var(--shadow-hard-lg);
   }
   :global(:root[data-theme='dark']) .cost {
-    --c-us: #8f74ff;
+    --c-us: #2ee6a6;
     --c-low: #8c86a0;
     --c-high: #3d3850;
   }
   @media (prefers-color-scheme: dark) {
     :global(:root:not([data-theme='light'])) .cost {
-      --c-us: #8f74ff;
+      --c-us: #2ee6a6;
       --c-low: #8c86a0;
       --c-high: #3d3850;
     }
@@ -297,6 +304,7 @@ const breakdown = (p: (typeof PLANS)[number], m: number) =>
   }
   .key--us {
     background: var(--c-us);
+    box-shadow: inset 0 0 0 1.5px var(--ink);
   }
 
   .plot {
@@ -353,18 +361,38 @@ const breakdown = (p: (typeof PLANS)[number], m: number) =>
   .crow__val {
     font-family: var(--font-mono);
     font-weight: 700;
-    font-size: 0.95rem;
+    font-size: 0.92rem;
     white-space: nowrap;
   }
   .crow--sayzap .crow__val {
-    padding: 2px 9px;
+    padding: 2px 10px;
     border-radius: 999px;
-    background: var(--zap);
+    background: var(--mint);
     color: var(--ink);
+    border: 1.5px solid var(--ink);
   }
   .crow__track {
     position: relative;
-    height: 20px;
+    height: 22px;
+  }
+  .crow__free {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 22px;
+  }
+  .crow__pin {
+    width: 6px;
+    height: 22px;
+    border-radius: 3px;
+    background: var(--mint);
+    border: 1.5px solid var(--ink);
+  }
+  .crow__free-tag {
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--mint-ink);
   }
   .crow__low,
   .crow__high {
@@ -382,16 +410,7 @@ const breakdown = (p: (typeof PLANS)[number], m: number) =>
     background: var(--c-low);
     box-shadow: 2px 0 0 var(--surface);
   }
-  .crow--sayzap .crow__low {
-    background: var(--c-us);
-  }
-  .crow--sayzap .crow__high {
-    display: none;
-  }
   .crow__bolt {
-    position: absolute;
-    top: -1px;
-    margin-left: 6px;
     animation: bolt-zz 2.6s ease-in-out infinite;
   }
   @keyframes bolt-zz {
@@ -453,15 +472,15 @@ const breakdown = (p: (typeof PLANS)[number], m: number) =>
     display: block;
     font-weight: 800;
   }
-  .tbl__price {
+  .tbl__billing {
     display: block;
     font-weight: 400;
     font-size: 0.875rem;
     color: var(--text-2);
   }
   .tbl tr.is-us {
-    background: rgb(124 92 255 / 0.1);
-    box-shadow: inset 4px 0 0 var(--volt);
+    background: rgb(46 230 166 / 0.12);
+    box-shadow: inset 4px 0 0 var(--mint);
   }
   @media (max-width: 560px) {
     .tbl table {

@@ -1,6 +1,6 @@
 //! Vocabulary: words Sayzap should spell your way, and text replacements.
 
-use rune::{El, col, row, text};
+use rune::{El, col, el, icon, row, text};
 use sayzap_core::settings::Replacement;
 
 use super::brand::*;
@@ -12,13 +12,36 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
     for (i, w) in ui.settings.vocabulary.iter().enumerate() {
         let word = w.clone();
         chips = chips.child(
-            row().key(format!("word-{i}")).role("listitem").label(w.clone()).h(30.0).pl(12.0).pr(4.0).gap(4.0).center_y().radius(15.0)
+            row()
+                .key(format!("word-{i}"))
+                .role("listitem")
+                .label(w.clone())
+                .h(30.0)
+                .pl(12.0)
+                .pr(5.0)
+                .gap(6.0)
+                .center_y()
+                .radius(15.0)
                 .fill(p.volt.alpha(if p.dark { 0.18 } else { 0.10 }))
+                .border(p.hair, p.volt.alpha(if p.dark { 0.30 } else { 0.22 }))
                 .child(text(w.clone()).key("word-text").font(LABEL).color(p.t.text).a11y_hidden())
-                .child(rune_kit::IconButton::new(&I_X).label(format!("Remove {w}")).on_press(move |ui: &mut Ui| {
-                    let word = word.clone();
-                    ui.change(|s| s.vocabulary.retain(|v| *v != word));
-                }).build(&p.k).key("word-remove")),
+                .child(
+                    el().key("word-remove")
+                        .role("button")
+                        .label(format!("Remove {w}"))
+                        .focusable(true)
+                        .press_on_return()
+                        .size(20.0, 20.0)
+                        .radius(10.0)
+                        .center()
+                        .hover(p.volt.alpha(0.22))
+                        .cursor(rune::Cursor::Pointer)
+                        .on_press(move |ui: &mut Ui| {
+                            let word = word.clone();
+                            ui.change(|s| s.vocabulary.retain(|v| *v != word));
+                        })
+                        .child(icon(&I_X, 11.0).color(p.muted()).a11y_hidden()),
+                ),
         );
     }
     if ui.settings.vocabulary.is_empty() {
@@ -26,32 +49,78 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
     }
     let words = col().key("words").w_full().gap(12.0).padding(16.0).radius(14.0).fill(p.t.card).border(p.hair, p.t.card_border)
         .child(chips)
-        .child(row().key("word-add").w_full().gap(10.0)
-            .child(rune_kit::TextInput::new(&ui.vocab_edit).label("New word").placeholder("e.g. Kubernetes, Siobhán, Sayzap").width(None)
-                .on_edit(|ui: &mut Ui| &mut ui.vocab_edit).on_submit(|ui: &mut Ui, _| add_word(ui)).build(&p.k).key("word-input").grow(1.0))
-            .child(button(p, "word-add-button", "Add", false, |ui: &mut Ui, _| add_word(ui))));
+        .child(
+            row().key("word-add").w_full().gap(10.0).center_y()
+                .child(
+                    rune_kit::TextInput::new(&ui.vocab_edit)
+                        .label("New word")
+                        .placeholder("e.g. Kubernetes, Siobhán, Sayzap")
+                        .width(None)
+                        .on_edit(|ui: &mut Ui| &mut ui.vocab_edit)
+                        .on_submit(|ui: &mut Ui, _| add_word(ui))
+                        .build(&p.k)
+                        .key("word-input")
+                        .grow(1.0),
+                )
+                .child(button(p, "word-add-button", "Add", false, |ui: &mut Ui, _| add_word(ui))),
+        );
 
     // Replacements
     let mut reps: Vec<El> = Vec::new();
     for (i, r) in ui.settings.replacements.iter().enumerate() {
         reps.push(
-            row().key(format!("rep-{i}")).w_full().min_h(44.0).px(12.0).gap(10.0).center_y()
+            row().key(format!("rep-{i}")).w_full().min_h(48.0).px(12.0).py(8.0).gap(10.0).center_y()
                 .child(text(format!("“{}”", r.from)).key("rep-from").font(BODY).color(p.t.text))
                 .child(text("→").key("rep-arrow").font(BODY).color(p.muted()).a11y_hidden())
-                .child(text(r.to.clone()).key("rep-to").grow(1.0).shrink().truncate().font(MONO).color(p.volt))
-                .child(rune_kit::IconButton::new(&I_TRASH).label(format!("Remove replacement for {}", r.from)).on_press(move |ui: &mut Ui| ui.change(|s| {
-                    if i < s.replacements.len() {
-                        s.replacements.remove(i);
-                    }
-                })).build(&p.k).key("rep-remove")),
+                .child(
+                    el().key("rep-to-pill")
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .px(9.0)
+                        .py(5.0)
+                        .radius(7.0)
+                        .fill(p.surface_inset)
+                        .child(text(r.to.clone()).key("rep-to").w_full().min_w(0.0).wrap().font(MONO).color(p.volt)),
+                )
+                .child(
+                    rune_kit::IconButton::new(&I_TRASH)
+                        .label(format!("Remove replacement for {}", r.from))
+                        .on_press(move |ui: &mut Ui| {
+                            ui.change(|s| {
+                                if i < s.replacements.len() {
+                                    s.replacements.remove(i);
+                                }
+                            })
+                        })
+                        .build(&p.k)
+                        .key("rep-remove"),
+                ),
         );
     }
     reps.push(
         row().key("rep-add").w_full().px(12.0).py(10.0).gap(10.0).center_y()
-            .child(rune_kit::TextInput::new(&ui.rep_from).label("When I say").placeholder("When I say… (e.g. my address)").width(None)
-                .on_edit(|ui: &mut Ui| &mut ui.rep_from).build(&p.k).key("rep-from-input").grow(1.0))
-            .child(rune_kit::TextInput::new(&ui.rep_to).label("Type").placeholder("…type this").width(None)
-                .on_edit(|ui: &mut Ui| &mut ui.rep_to).on_submit(|ui: &mut Ui, _| add_replacement(ui)).build(&p.k).key("rep-to-input").grow(1.0))
+            .child(
+                rune_kit::TextInput::new(&ui.rep_from)
+                    .label("When I say")
+                    .placeholder("When I say… (e.g. my address)")
+                    .width(None)
+                    .on_edit(|ui: &mut Ui| &mut ui.rep_from)
+                    .build(&p.k)
+                    .key("rep-from-input")
+                    .grow(1.0),
+            )
+            .child(
+                rune_kit::TextInput::new(&ui.rep_to)
+                    .label("Type")
+                    .placeholder("…type this")
+                    .width(None)
+                    .on_edit(|ui: &mut Ui| &mut ui.rep_to)
+                    .on_submit(|ui: &mut Ui, _| add_replacement(ui))
+                    .build(&p.k)
+                    .key("rep-to-input")
+                    .grow(1.0),
+            )
             .child(button(p, "rep-add-button", "Add", false, |ui: &mut Ui, _| add_replacement(ui))),
     );
 
@@ -64,7 +133,7 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
         |ui: &mut Ui| ui.change(|s| s.spoken_commands = !s.spoken_commands),
     )]);
 
-    let body = col().key("vocab").w_full().gap(20.0)
+    let body = col().key("vocab").w_full().gap(18.0)
         .child(col().key("words-block").gap(8.0)
             .child(text("Custom words").key("words-title").role("heading").level(2).font(H2).color(p.t.text))
             .child(text("Sayzap listens for these and spells them exactly like this.").key("words-help").font(SMALL).color(p.muted()))

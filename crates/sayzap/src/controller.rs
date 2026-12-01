@@ -1,5 +1,5 @@
 //! The dictation controller. One thread owns the hold-to-talk state, the microphone, the engine
-//! sidecar, cleanup, insertion, history and licensing; the window and HUD just render what it
+//! sidecar, cleanup, insertion and history; the window and HUD just render what it
 //! pushes. Everything slow happens here or on helper threads, never on the UI thread.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -14,7 +14,6 @@ use sayzap_core::cleanup::{self, TidyOptions};
 use sayzap_core::engine::{EngineClient, EngineWriter};
 use sayzap_core::history::{self, History};
 use sayzap_core::hotkey::{Action, HoldMachine, Input, Toggle};
-use sayzap_core::licensing::{Allowance, Entitlement, Licensing};
 use sayzap_core::models::{self, Machine, Recommendation};
 use sayzap_core::paths::Paths;
 use sayzap_core::prompts;
@@ -27,7 +26,7 @@ use sayzap_platform::{InsertError, Inserted};
 use sayzap_proto::{ChatFormat, Device, Event, ModelKind, Request};
 
 use crate::hud::{Hud, Phase, Waveform};
-use crate::state::{Cmd, DownloadView, EngineStatus, LastResult, LicenseView, MicState, Snapshot, Ui, UpdateView};
+use crate::state::{Cmd, DownloadView, EngineStatus, LastResult, MicState, Snapshot, Ui, UpdateView};
 use crate::tray::TraySlot;
 
 pub enum Msg {
@@ -46,7 +45,6 @@ struct Active {
     started: Instant,
     app: Option<AppInfo>,
     style: Style,
-    limit: Option<u64>,
 }
 
 struct Finishing {
@@ -95,7 +93,6 @@ pub struct Controller {
     finishing: Option<Finishing>,
     rewrite: Option<PendingRewrite>,
     next_id: u64,
-    licensing: Licensing,
     history: History,
     downloads: HashMap<String, (Arc<AtomicBool>, DownloadView)>,
     installed: Vec<String>,
@@ -141,7 +138,7 @@ impl Controller {
                 let (tx, rx) = crossbeam_channel::unbounded::<Msg>();
                 let (key_tx, key_rx) = crossbeam_channel::unbounded::<KeyInput>();
                 let now = Utc::now();
-                let licensing = Licensing::load(&paths.license_file(), &paths.usage_file(), sayzap_core::licensing::embedded_public_key(), now);
+                paths.cleanup_legacy_beta_files();
                 let mut history = History::load(&paths.history_file());
                 if let Some(days) = settings.history_retention_days {
                     let _ = history.prune(days, now);
@@ -177,7 +174,6 @@ impl Controller {
                     finishing: None,
                     rewrite: None,
                     next_id: 1,
-                    licensing,
                     history,
                     downloads: HashMap::new(),
                     installed: Vec::new(),
@@ -238,14 +234,6 @@ impl Controller {
 
     // ------------------------------------------------------------------ snapshots
 
-    fn license_view(&self) -> LicenseView {
-        match self.licensing.entitlement(Utc::now()) {
-            Entitlement::Licensed(l) => LicenseView::Licensed { email: l.email.clone(), short_id: l.short_id(), test: l.test },
-            Entitlement::Trial { days_left, .. } => LicenseView::Trial { days_left },
-            Entitlement::Free { seconds_left_today } => LicenseView::Free { seconds_left: seconds_left_today },
-        }
-    }
-
     fn snapshot(&self) -> Snapshot {
         let mut machine = self.machine.clone();
         if let Some(gpu) = self.devices.iter().find(|d| d.kind == "gpu" || d.kind == "igpu") {
@@ -255,7 +243,6 @@ impl Controller {
         }
         Snapshot {
             engine: self.estat.clone(),
-            license: Some(self.license_view()),
             installed: self.installed.clone(),
             downloads: self.downloads.iter().map(|(k, (_, v))| (k.clone(), v.clone())).collect::<BTreeMap<_, _>>(),
             machine: Some(machine),
@@ -270,7 +257,6 @@ impl Controller {
             update_status: self.update_status.clone(),
             mic_devices: self.mic_devices.clone(),
             bench: self.bench.clone(),
-            test_build: sayzap_core::licensing::is_test_build(),
             session: format!("{:?}", sayzap_platform::session()),
         }
     }
@@ -335,35 +321,6 @@ impl Controller {
                 self.push();
             }
             Cmd::DeleteModel(id) => self.delete_model(&id),
-            Cmd::Activate(key) => {
-                let result = self.licensing.activate(&key, Utc::now());
-                let msg = match &result {
-                    Ok(l) => (true, format!("Activated — thank you! Licensed to {}.", l.email)),
-                    Err(e) => (false, e.to_string()),
-                };
-                log::info!("license activation: {}", if msg.0 { "ok" } else { "refused" });
-                if let Some(ui) = &self.ports.ui {
-                    let ok = msg.0;
-                    ui.update(move |ui, _| {
-                        ui.license_message = Some(msg);
-                        if ok {
-                            ui.license_edit.clear();
-                            ui.transfer_key = None;
-                        }
-                    });
-                }
-                self.push();
-            }
-            Cmd::Deactivate => {
-                let key = self.licensing.deactivate();
-                if let Some(ui) = &self.ports.ui {
-                    ui.update(move |ui, _| {
-                        ui.transfer_key = key;
-                        ui.license_message = None;
-                    });
-                }
-                self.push();
-            }
             Cmd::HistoryDelete(id) => {
                 let _ = self.history.delete(id);
                 self.push();
@@ -567,17 +524,6 @@ impl Controller {
         if self.session.is_some() || self.finishing.is_some() {
             return;
         }
-        let limit = match self.licensing.allowance(Utc::now()) {
-            Allowance::UsedUp => {
-                self.stop_capture();
-                self.hold.session_ended();
-                self.toggle.session_ended();
-                self.hud_error("Today's 5 free minutes are used up. Buy Sayzap to keep talking.");
-                return;
-            }
-            Allowance::Seconds(s) => Some(s),
-            Allowance::Unlimited => None,
-        };
         let not_ready = if self.writer.is_none() || !self.estat.ready {
             Some("The speech engine is starting. Try again in a moment.".to_string())
         } else if self.estat.stt.is_none() {
@@ -617,7 +563,7 @@ impl Controller {
             }
         }
         self.stream_to.store(id, Ordering::Release);
-        self.session = Some(Active { id, started: Instant::now(), app, style, limit });
+        self.session = Some(Active { id, started: Instant::now(), app, style });
         if self.settings.sounds {
             sound::play(Cue::Start);
         }
@@ -629,7 +575,6 @@ impl Controller {
                 h.phase = Phase::Listening;
                 h.partial.clear();
                 h.locked = locked;
-                h.limit_left = None;
                 h.style = show_style.then_some(label);
             },
             true,
@@ -938,7 +883,6 @@ impl Controller {
             let _ = self.history.add(entry);
             self.push_history();
         }
-        self.licensing.record(f.audio_ms, now);
         self.last = Some(LastResult { text, app: f.app.map(|a| a.name), style, inserted, ms: f.released.elapsed().as_millis() as u64 });
         self.push();
     }
@@ -1026,7 +970,8 @@ impl Controller {
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let key = sayzap_core::updates::embedded_public_key();
-            let r = sayzap_core::updates::check(sayzap_core::RELEASES_REPO, sayzap_core::APP_VERSION, true, &key).map_err(|e| e.to_string());
+            let include_pre = sayzap_core::APP_VERSION.contains('-');
+            let r = sayzap_core::updates::check(sayzap_core::RELEASES_REPO, sayzap_core::APP_VERSION, include_pre, &key).map_err(|e| e.to_string());
             let _ = tx.send(Msg::Update(r));
         });
     }
@@ -1091,18 +1036,8 @@ impl Controller {
                 }
             }
         }
-        if let Some((secs, limit, too_long)) = self.session.as_ref().map(|s| (s.started.elapsed().as_secs(), s.limit, s.started.elapsed() > Duration::from_secs(600))) {
+        if let Some((secs, too_long)) = self.session.as_ref().map(|s| (s.started.elapsed().as_secs(), s.started.elapsed() > Duration::from_secs(600))) {
             self.elapsed.set(format!("{}:{:02}", secs / 60, secs % 60));
-            if let Some(limit) = limit {
-                let left = limit.saturating_sub(secs);
-                if left == 0 {
-                    self.end();
-                } else if left <= 30 {
-                    if let Some(h) = &self.ports.hud {
-                        h.update(move |h, _| h.limit_left = Some(left));
-                    }
-                }
-            }
             if too_long {
                 self.end();
             }
@@ -1195,12 +1130,8 @@ impl Controller {
                         self.update_status = Some(format!("You're up to date (latest: {latest})."));
                     }
                     Ok(sayzap_core::updates::Check::Available(m)) => {
-                        self.update = Some(UpdateView { version: m.version.clone(), notes: m.notes.clone(), url: m.release_url.clone(), paid_upgrade: false });
+                        self.update = Some(UpdateView { version: m.version.clone(), notes: m.notes.clone(), url: m.release_url.clone() });
                         self.update_manifest = Some(m);
-                        self.update_status = None;
-                    }
-                    Ok(sayzap_core::updates::Check::NewMajor(m)) => {
-                        self.update = Some(UpdateView { version: m.version.clone(), notes: m.notes.clone(), url: m.release_url.clone(), paid_upgrade: true });
                         self.update_status = None;
                     }
                     Err(e) => self.update_status = Some(format!("Couldn't check for updates: {e}")),

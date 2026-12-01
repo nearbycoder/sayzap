@@ -102,16 +102,24 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
         .build(&p.k, overlays);
     let audio = section(p, "audio", "Audio", vec![row_item(p, "mic-row", "Microphone", None, mic_select)]);
 
-    let retention = [(Some(30u32), "30 days"), (Some(90), "90 days"), (Some(365), "1 year"), (None, "Forever")];
-    let ret_idx = retention.iter().position(|(d, _)| *d == st.history_retention_days).unwrap_or(1);
-    let ret_labels: Vec<&str> = retention.iter().map(|(_, l)| *l).collect();
-    let keep = rune_kit::SegmentedControl::new(&ret_labels, Some(ret_idx))
-        .label("Keep history for")
-        .on_pick(move |ui: &mut Ui, i, _| {
-            let days = [Some(30u32), Some(90), Some(365), None][i.min(3)];
-            ui.change(|s| s.history_retention_days = days);
-        })
-        .build(&p.k);
+    let retention = [("30", "30 days"), ("90", "90 days"), ("365", "1 year"), ("forever", "Forever")];
+    let ret_current = match st.history_retention_days {
+        Some(30) => "30",
+        Some(90) => "90",
+        Some(365) => "365",
+        None => "forever",
+        _ => "90",
+    };
+    let ret_opts: Vec<(&'static str, String)> = retention.iter().map(|(v, l)| (*v, (*l).to_string())).collect();
+    let keep = select(ui, p, overlays, "retention", "Keep history for", ret_opts, ret_current, |ui, v| {
+        let days = match v {
+            "30" => Some(30),
+            "90" => Some(90),
+            "365" => Some(365),
+            _ => None,
+        };
+        ui.change(|s| s.history_retention_days = days);
+    });
     let history = section(p, "history-settings", "History", vec![
         toggle_row(p, "history-toggle", "Save dictation history", Some("Stored only on this computer."), st.history_enabled, |ui: &mut Ui| ui.change(|s| s.history_enabled = !s.history_enabled)),
         row_item(p, "retention-row", "Keep for", None, keep),
@@ -141,6 +149,34 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
         row_item(p, "perm-row", "Permissions", Some(if ui.snap.accessibility { "Accessibility: allowed" } else { "Accessibility: not allowed yet" }), button(p, "perm-open", "Review", false, |ui: &mut Ui, _| ui.send(Cmd::RequestAccessibility))),
     ]);
 
-    let body = col().key("settings").w_full().gap(20.0).child(keys).child(typing).child(feedback).child(audio).child(history).child(system);
-    page(p, "page-settings", "Settings", "", body)
+    let about_status = ui
+        .snap
+        .update
+        .as_ref()
+        .map(|u| format!("Sayzap {} is available", u.version))
+        .or_else(|| ui.snap.update_status.clone())
+        .unwrap_or_else(|| format!("Version {} · Free and open source (MIT)", sayzap_core::APP_VERSION));
+    let about_section = section(p, "about-settings", "About", vec![
+        row_item(
+            p,
+            "about-version-row",
+            &format!("Sayzap {}", sayzap_core::APP_VERSION),
+            Some("Free and open source (MIT)"),
+            button(p, "settings-source", "View source", false, |ui: &mut Ui, _| ui.send(Cmd::OpenUrl(sayzap_core::SOURCE_URL.into()))),
+        ),
+        row_item(
+            p,
+            "about-update-row",
+            "Updates",
+            Some(&about_status),
+            if ui.snap.update.is_some() {
+                cta(p, "settings-update-install", "Get the update", |ui: &mut Ui, _| ui.send(Cmd::InstallUpdate))
+            } else {
+                button(p, "settings-check-updates", "Check for updates", false, |ui: &mut Ui, _| ui.send(Cmd::CheckUpdates))
+            },
+        ),
+    ]);
+
+    let body = col().key("settings").w_full().gap(18.0).child(keys).child(typing).child(feedback).child(audio).child(history).child(system).child(about_section);
+    page(p, "page-settings", "Settings", "Keys, typing behavior, audio, history, and updates.", body)
 }

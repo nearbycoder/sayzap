@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 /**
- * Lighthouse (Performance, Accessibility, Best Practices, SEO) for the home and buy pages,
+ * Lighthouse (Performance, Accessibility, Best Practices, SEO) across all site pages,
  * mobile + desktop, using the locally installed Chrome.
  *
- *   SITE_ORIGIN=http://localhost:4322 PUBLIC_API_BASE=http://localhost:4329 npm run build
+ *   SITE_ORIGIN=http://localhost:4322 npm run build
  *   npm run preview            # :4322
- *   node scripts/dev-api.mjs   # optional, :4329 (buy page then runs in mock mode)
- *   node scripts/lighthouse.mjs [--base http://localhost:4322/sayzap-site/] [--pages ,buy/] [--runs 1]
+ *   node scripts/lighthouse.mjs [--base http://localhost:4322/sayzap-site/] [--pages ,download/,changelog/,privacy/] [--runs 1]
  *
  * Building with SITE_ORIGIN matching the tested origin keeps canonical URLs same-origin
  * (Lighthouse's SEO audit fails canonicals that point at another domain).
@@ -24,7 +23,7 @@ const arg = (name, dflt) => {
   return i >= 0 ? argv[i + 1] : dflt;
 };
 const BASE = arg('base', 'http://localhost:4322/sayzap-site/').replace(/\/?$/, '/');
-const PAGES = arg('pages', ',buy/').split(',');
+const PAGES = arg('pages', ',download/,changelog/,privacy/').split(',');
 const RUNS = Number(arg('runs', '1'));
 const CHROME =
   process.env.CHROME_PATH ||
@@ -76,11 +75,11 @@ for (const page of PAGES) {
   }
 }
 
-console.log('\nPage        Form     Perf  A11y  BP   SEO   FCP      LCP      TBT     CLS    SI');
+console.log('\nPage         Form     Perf  A11y  BP   SEO   FCP      LCP      TBT     CLS    SI');
 for (const r of rows) {
   console.log(
-    `${r.page.padEnd(11)} ${r.formFactor.padEnd(8)} ${String(r.performance).padEnd(5)} ${String(r.accessibility).padEnd(5)} ${String(r['best-practices']).padEnd(4)} ${String(r.seo).padEnd(5)} ${String(r.fcp).padEnd(8)} ${String(r.lcp).padEnd(8)} ${String(r.tbt).padEnd(7)} ${String(r.cls).padEnd(6)} ${r.si}`,
+    `${r.page.padEnd(12)} ${r.formFactor.padEnd(8)} ${String(r.performance).padEnd(5)} ${String(r.accessibility).padEnd(5)} ${String(r['best-practices']).padEnd(4)} ${String(r.seo).padEnd(5)} ${String(r.fcp).padEnd(8)} ${String(r.lcp).padEnd(8)} ${String(r.tbt).padEnd(7)} ${String(r.cls).padEnd(6)} ${r.si}`,
   );
-  if (r.failing.length) console.log(`            failing: ${r.failing.join(', ')}`);
+  if (r.failing.length) console.log(`             failing: ${r.failing.join(', ')}`);
 }
 await writeFile(path.join(OUT, 'summary.json'), JSON.stringify(rows, null, 2));

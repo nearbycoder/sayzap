@@ -1,0 +1,39 @@
+name: Feature request
+description: Suggest an improvement, new language/model option, platform enhancement, or workflow idea
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe the workflow friction or missing capability.
+      placeholder: "e.g. When I dictate into <app>, I want Sayzap to..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should this work from the user's perspective?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platforms
+    attributes:
+      label: Platforms affected
+      options:
+        - All platforms (macOS, Windows, Linux)
+        - macOS
+        - Windows
+        - Linux (X11 / Wayland)
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered & extra context
+      description: Any workarounds you currently use, screenshots, or design notes.

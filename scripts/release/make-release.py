@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""Prepares a Sayzap release from the five installers.
+"""Prepares and optionally publishes a Sayzap release from the five platform installers.
 
-    scripts/release/make-release.py --version 1.0.0-beta.1 --dir <artifacts> \
-        --update-key <seed file> [--notes notes.md] [--publish] [--prerelease]
+    scripts/release/make-release.py --version 1.0.0 --dir <artifacts> \
+        --update-key <seed file or env:VAR> [--notes notes.md] [--repo nearbycoder/sayzap] \
+        [--publish] [--prerelease] [--no-site-update]
 
 Writes into <artifacts>: SHA256SUMS.txt, update-manifest.json and update-manifest.json.sig
-(signed with the update key via `sayzap-keygen sign-manifest`), and updates
-site/src/data/release.json with each file's size and SHA-256. With --publish it creates the GitHub
-release on nearbycoder/sayzap-site (pre-release unless --final) and uploads everything.
+(signed with the update key via `sayzap-keygen sign-manifest`), and (unless --no-site-update)
+updates site/src/data/release.json with each file's size and SHA-256. With --publish it creates
+a normal GitHub Release (or pre-release if --prerelease) on --repo and uploads all assets.
 """
-import argparse, datetime, hashlib, json, os, subprocess, sys
+import argparse, datetime, hashlib, json, os, subprocess, sys, tempfile
 
-REPO = "nearbycoder/sayzap-site"
+DEFAULT_REPO = "nearbycoder/sayzap"
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 FILES = [
     # file, os, arch, kind, site label
@@ -35,15 +36,25 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--version", required=True)
     ap.add_argument("--dir", required=True)
-    ap.add_argument("--update-key", required=True, help="file with the update signing seed (keygen JSON or hex)")
-    ap.add_argument("--notes", help="Markdown release notes")
+    ap.add_argument("--repo", default=DEFAULT_REPO, help="GitHub repo hosting the release")
+    ap.add_argument("--update-key", required=True, help="file path or env:VAR_NAME with the update signing seed")
+    ap.add_argument("--notes", help="Markdown release notes file")
     ap.add_argument("--publish", action="store_true")
-    ap.add_argument("--final", action="store_true", help="a regular release instead of a pre-release")
+    ap.add_argument("--prerelease", action="store_true", help="mark as pre-release instead of normal release")
+    ap.add_argument("--no-site-update", action="store_true", help="skip modifying site/src/data/release.json")
     a = ap.parse_args()
 
-    tag = "v" + a.version
+    version = a.version.lstrip("v")
+    tag = "v" + version
+    repo = a.repo
     date = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
-    notes = open(a.notes).read().strip() if a.notes else f"Sayzap {a.version}"
+    notes_path = a.notes
+    if not notes_path:
+        default_notes = os.path.join(ROOT, "packaging", "release-notes", f"{version}.md")
+        if os.path.exists(default_notes):
+            notes_path = default_notes
+    notes = open(notes_path).read().strip() if notes_path and os.path.exists(notes_path) else f"Sayzap {version}"
+
     missing = [f for f, *_ in FILES if not os.path.exists(os.path.join(a.dir, f))]
     if missing:
         sys.exit(f"missing in {a.dir}: {', '.join(missing)}")
@@ -53,33 +64,90 @@ def main():
         p = os.path.join(a.dir, name)
         digest, size = sha256(p), os.path.getsize(p)
         sums.append(f"{digest}  {name}")
-        assets.append({"os": os_, "arch": arch, "kind": kind, "url": f"https://github.com/{REPO}/releases/download/{tag}/{name}", "sha256": digest, "size": size})
+        assets.append({
+            "os": os_,
+            "arch": arch,
+            "kind": kind,
+            "url": f"https://github.com/{repo}/releases/download/{tag}/{name}",
+            "sha256": digest,
+            "size": size,
+        })
     with open(os.path.join(a.dir, "SHA256SUMS.txt"), "w") as f:
         f.write("\n".join(sums) + "\n")
 
-    major = int(a.version.split(".")[0])
-    manifest = {"version": a.version, "date": date, "major": major, "notes": notes, "release_url": f"https://github.com/{REPO}/releases/tag/{tag}", "assets": assets}
+    major = int(version.split(".")[0])
+    manifest = {
+        "version": version,
+        "date": date,
+        "major": major,
+        "notes": notes,
+        "release_url": f"https://github.com/{repo}/releases/tag/{tag}",
+        "assets": assets,
+    }
     mpath = os.path.join(a.dir, "update-manifest.json")
     with open(mpath, "w") as f:
         json.dump(manifest, f, indent=2)
         f.write("\n")
-    subprocess.run(["cargo", "run", "-q", "-p", "sayzap-keygen", "--", "sign-manifest", "--key", "@" + a.update_key, mpath], cwd=ROOT, check=True)
+
+    tmp_key = None
+    try:
+        if a.update_key.startswith("env:"):
+            var = a.update_key[4:]
+            val = os.environ.get(var, "").strip()
+            if not val:
+                sys.exit(f"environment variable {var} is not set")
+            fd, tmp_key = tempfile.mkstemp(prefix="sayzap-update-key-", suffix=".txt")
+            os.chmod(tmp_key, 0o600)
+            with os.fdopen(fd, "w") as kf:
+                kf.write(val + "\n")
+            key_arg = "@" + tmp_key
+        else:
+            key_arg = "@" + a.update_key
+
+        subprocess.run(
+            ["cargo", "run", "-q", "-p", "sayzap-keygen", "--", "sign-manifest", "--key", key_arg, mpath],
+            cwd=ROOT,
+            check=True,
+        )
+    finally:
+        if tmp_key and os.path.exists(tmp_key):
+            os.unlink(tmp_key)
     print(f"signed {mpath}.sig")
 
-    site = os.path.join(ROOT, "site", "src", "data", "release.json")
-    rel = json.load(open(site))
-    rel.update({"version": a.version, "tag": tag, "date": date, "prerelease": not a.final, "repo": REPO})
-    by_file = {x["url"].rsplit("/", 1)[1]: x for x in assets}
-    rel["assets"] = [{"os": os_, "label": label, "file": name, "size": by_file[name]["size"], "sha256": by_file[name]["sha256"]} for name, os_, _, _, label in FILES]
-    with open(site, "w") as f:
-        json.dump(rel, f, indent=2)
-        f.write("\n")
-    print(f"updated {os.path.relpath(site, ROOT)}")
+    if not a.no_site_update:
+        site = os.path.join(ROOT, "site", "src", "data", "release.json")
+        rel = json.load(open(site))
+        rel.update({"version": version, "tag": tag, "date": date, "prerelease": a.prerelease, "repo": repo})
+        by_file = {x["url"].rsplit("/", 1)[1]: x for x in assets}
+        rel["assets"] = [
+            {"os": os_, "label": label, "file": name, "size": by_file[name]["size"], "sha256": by_file[name]["sha256"]}
+            for name, os_, _, _, label in FILES
+        ]
+        with open(site, "w") as f:
+            json.dump(rel, f, indent=2)
+            f.write("\n")
+        print(f"updated {os.path.relpath(site, ROOT)}")
 
     if a.publish:
-        files = [os.path.join(a.dir, f) for f, *_ in FILES] + [os.path.join(a.dir, n) for n in ("SHA256SUMS.txt", "update-manifest.json", "update-manifest.json.sig")]
-        cmd = ["gh", "release", "create", tag, "--repo", REPO, "--title", f"Sayzap {a.version}", "--notes", notes] + ([] if a.final else ["--prerelease"]) + files
-        subprocess.run(cmd, check=True)
+        files = [os.path.join(a.dir, f) for f, *_ in FILES] + [
+            os.path.join(a.dir, n) for n in ("SHA256SUMS.txt", "update-manifest.json", "update-manifest.json.sig")
+        ]
+        # Replace if release already exists on re-run, otherwise create
+        exists = subprocess.run(["gh", "release", "view", tag, "--repo", repo], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+        if exists:
+            subprocess.run(["gh", "release", "upload", tag, "--repo", repo, "--clobber"] + files, check=True)
+            subprocess.run(
+                ["gh", "release", "edit", tag, "--repo", repo, "--title", f"Sayzap {version}", "--notes", notes]
+                + (["--prerelease"] if a.prerelease else ["--prerelease=false", "--latest"]),
+                check=True,
+            )
+        else:
+            cmd = (
+                ["gh", "release", "create", tag, "--repo", repo, "--title", f"Sayzap {version}", "--notes", notes]
+                + (["--prerelease"] if a.prerelease else ["--latest"])
+                + files
+            )
+            subprocess.run(cmd, check=True)
 
 
 if __name__ == "__main__":

@@ -75,8 +75,8 @@ fn examples(style: Style) -> &'static [(&'static str, &'static str)] {
         ],
         Style::Notes => &[
             (
-                "okay so for the launch we need the landing page done um the pricing is thirty nine no actually forty nine dollars and we still need to test on linux",
-                "- Landing page must be done for the launch\n- Pricing: $49\n- Still need to test on Linux",
+                "okay so for the release we need the landing page done um the timeout is thirty no actually forty five seconds and we still need to test on linux",
+                "- Landing page must be done for the release\n- Timeout: 45 seconds\n- Still need to test on Linux",
             ),
             ("Packing list, passport, chargers, the blue jacket, and snacks for the train.", "Packing list:\n- Passport\n- Chargers\n- The blue jacket\n- Snacks for the train"),
         ],

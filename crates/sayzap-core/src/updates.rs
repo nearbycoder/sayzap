@@ -10,14 +10,20 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 
 pub const DOMAIN: &[u8] = b"SAYZAP-UPDATE-V1";
-pub const DEV_UPDATE_PUBLIC_KEY: &str = "186d31c5f8a73998c6380d3733e2f01e24e214facd248856a37d6e334d94d77c";
+pub const UPDATE_PUBLIC_KEY: &str = "186d31c5f8a73998c6380d3733e2f01e24e214facd248856a37d6e334d94d77c";
+
+pub fn public_key_from_hex(hex_str: &str) -> Result<VerifyingKey, String> {
+    let bytes = hex::decode(hex_str.trim()).map_err(|e| format!("bad hex public key: {e}"))?;
+    let arr: [u8; 32] = bytes.try_into().map_err(|_| "public key must be 32 bytes".to_string())?;
+    VerifyingKey::from_bytes(&arr).map_err(|e| format!("invalid Ed25519 public key: {e}"))
+}
 
 pub fn embedded_public_key() -> VerifyingKey {
     let hex_key = match option_env!("SAYZAP_UPDATE_PUBLIC_KEY") {
         Some(k) if k.len() == 64 => k,
-        _ => DEV_UPDATE_PUBLIC_KEY,
+        _ => UPDATE_PUBLIC_KEY,
     };
-    sayzap_license::public_key_from_hex(hex_key).expect("embedded update public key is valid")
+    public_key_from_hex(hex_key).expect("embedded update public key is valid")
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -33,11 +39,16 @@ pub struct Asset {
     pub size: u64,
 }
 
+fn default_major() -> u8 {
+    1
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Manifest {
     pub version: String,
     pub date: String,
-    /// Major version a license must cover (a 2.x manifest is a paid upgrade for 1.x keys).
+    /// Schema major version (kept in manifest JSON for compatibility with earlier beta builds).
+    #[serde(default = "default_major")]
     pub major: u8,
     pub notes: String,
     pub release_url: String,
@@ -92,8 +103,6 @@ pub fn current_os() -> &'static str {
 pub enum Check {
     UpToDate { latest: String },
     Available(Manifest),
-    /// Newer major version; needs a new license.
-    NewMajor(Manifest),
 }
 
 #[cfg(feature = "net")]
@@ -146,11 +155,7 @@ pub fn classify(current: &str, manifest: Manifest) -> Check {
     if !is_newer(current, &manifest.version) {
         return Check::UpToDate { latest: manifest.version };
     }
-    if manifest.major > crate::APP_MAJOR {
-        Check::NewMajor(manifest)
-    } else {
-        Check::Available(manifest)
-    }
+    Check::Available(manifest)
 }
 
 #[cfg(test)]
@@ -197,14 +202,14 @@ mod tests {
     fn version_ordering_and_classification() {
         assert!(is_newer("1.0.0", "1.0.1"));
         assert!(is_newer("1.0.0-beta.1", "1.0.0-beta.2"));
-        assert!(is_newer("1.0.0-beta.2", "1.0.0"));
+        assert!(is_newer("1.0.0-beta.1", "1.0.0"));
         assert!(!is_newer("1.0.1", "1.0.0"));
         assert!(!is_newer("1.0.0", "garbage"));
         assert!(matches!(classify("1.0.0", sample()), Check::Available(_)));
         let mut two = sample();
         two.version = "2.0.0".into();
         two.major = 2;
-        assert!(matches!(classify("1.0.0", two), Check::NewMajor(_)));
+        assert!(matches!(classify("1.0.0", two), Check::Available(_)));
         assert!(matches!(classify("1.0.1", sample()), Check::UpToDate { .. }));
     }
 
@@ -218,12 +223,12 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "network: reads the published pre-releases on GitHub"]
+    #[ignore = "network: reads the published releases on GitHub"]
     fn published_release_has_a_valid_signed_manifest() {
         let key = embedded_public_key();
-        match check(crate::RELEASES_REPO, "1.0.0-beta.0", true, &key) {
+        match check(crate::RELEASES_REPO, "1.0.0-beta.1", false, &key) {
             Ok(Check::Available(m)) => {
-                assert!(semver::Version::parse(&m.version).unwrap() >= semver::Version::parse("1.0.0-beta.1").unwrap());
+                assert!(semver::Version::parse(&m.version).unwrap() >= semver::Version::parse("1.0.0").unwrap());
                 assert!(m.assets.iter().any(|a| a.os == "macos") && m.assets.iter().any(|a| a.os == "windows") && m.assets.iter().any(|a| a.os == "linux"));
                 assert!(m.assets.iter().all(|a| a.sha256.len() == 64 && a.size > 0));
             }

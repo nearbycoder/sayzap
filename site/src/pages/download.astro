@@ -1,62 +1,76 @@
 ---
 import Base from '../layouts/Base.astro';
-import { RELEASE, SITE, PRICE } from '../config';
+import { LINKS, RELEASE, assetDownloadUrl } from '../config';
 import { url } from '../lib/url';
 import { formatBytes, formatDate } from '../lib/format';
 
 type OsId = 'macos' | 'windows' | 'linux';
 const OSES: { id: OsId; name: string; req: string }[] = [
   { id: 'macos', name: 'macOS', req: 'macOS 13 or later · Apple silicon & Intel' },
-  { id: 'windows', name: 'Windows', req: 'Windows 10 & 11 · x64' },
-  { id: 'linux', name: 'Linux', req: 'x64 · X11 & Wayland' },
+  { id: 'windows', name: 'Windows', req: 'Windows 10 & 11 · 64-bit (x64)' },
+  { id: 'linux', name: 'Linux', req: 'x64 · X11 & Wayland portals' },
 ];
-const dl = (file: string) => `https://github.com/${RELEASE.repo}/releases/download/${RELEASE.tag}/${file}`;
-const releasePage = `https://github.com/${RELEASE.repo}/releases/tag/${RELEASE.tag}`;
 const assetsFor = (os: OsId) => RELEASE.assets.filter((a) => a.os === os);
 const primary = Object.fromEntries(
   OSES.map((o) => {
     const a = assetsFor(o.id)[0];
-    return [o.id, a ? { href: dl(a.file), file: a.file } : null];
+    return [o.id, a ? { href: assetDownloadUrl(a.file), file: a.file } : null];
   }),
 );
 ---
 
 <Base
   title="Download"
-  description={`Download Sayzap ${RELEASE.version} for macOS, Windows or Linux. Free 14-day trial, then 5 free minutes a day. No account needed.`}
+  description={`Download Sayzap ${RELEASE.version} for macOS, Windows or Linux. Free, MIT open source, on-device voice dictation — no account required.`}
 >
   <section class="dl-hero">
     <div class="wrap">
       <p class="eyebrow">
-        Download · v{RELEASE.version} · {formatDate(RELEASE.date)}{RELEASE.prerelease && ' · pre-release'}
+        Download · v{RELEASE.version} · {formatDate(RELEASE.date)} · MIT License
       </p>
-      <h1 class="dl-title">Get Sayzap.<br /><span class="grad-text">Free for {SITE.trialDays} days.</span></h1>
+      <h1 class="dl-title">Free. Open source.<br /><span class="grad-text">Download Sayzap.</span></h1>
       <p class="lede">
-        Full trial with everything included, then {SITE.freeMinutesPerDay} minutes of dictation a day — free, forever. No
-        account, no card.
+        Unlimited on-device voice dictation for macOS, Windows and Linux. No account, no usage cap, zero telemetry.
       </p>
       <div class="dl-cta" data-dl-cta>
-        <a class="btn btn--zap btn--lg" href="#downloads" data-dl-primary data-primary-links={JSON.stringify(primary)}>
-          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"
-            ><path
-              d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2.6"
-              stroke-linecap="round"
-              stroke-linejoin="round"></path></svg
+        <div class="dl-cta__row">
+          <a
+            class="btn btn--zap btn--lg"
+            href="#downloads"
+            data-dl-primary
+            data-primary-links={JSON.stringify(primary)}
           >
-          <span data-dl-primary-label>Choose your system</span>
-        </a>
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"></path>
+            </svg>
+            <span data-dl-primary-label>Choose your system</span>
+          </a>
+          <a class="btn btn--lg" href={LINKS.repo} rel="noopener">
+            <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.02c-3.34.73-4.04-1.61-4.04-1.61-.55-1.38-1.33-1.75-1.33-1.75-1.09-.74.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.5.99.11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.34-5.47-5.94 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.63-5.48 5.93.43.37.81 1.1.81 2.22v3.29c0 .32.22.7.82.58A12 12 0 0 0 12 .5Z"
+              ></path>
+            </svg>
+            View source on GitHub
+          </a>
+        </div>
         <p class="dl-detect mono" data-dl-detect role="status"></p>
       </div>
       {
-        RELEASE.prerelease && (
+        RELEASE.unsigned && (
           <div class="banner dl-pre" role="note">
             <span aria-hidden="true">⚡</span>
             <p>
-              <strong>Pre-release.</strong> These builds aren’t code-signed yet, so macOS and Windows will warn you the
-              first time you open Sayzap. That’s expected — <a href="#first-launch">here’s the 20-second fix</a>.
+              <strong>Unsigned builds.</strong> These open-source builds aren’t code-signed with paid developer
+              certificates yet, so macOS Gatekeeper and Windows SmartScreen will show a one-time warning on first
+              launch. That’s expected — <a href="#first-launch">here’s the 20-second fix</a>.
             </p>
           </div>
         )
@@ -90,7 +104,7 @@ const primary = Object.fromEntries(
                     <dl class="asset__meta mono">
                       <div>
                         <dt>Size</dt>
-                        <dd>{formatBytes(a.size) || '—'}</dd>
+                        <dd>{formatBytes(a.size) || 'See GitHub release'}</dd>
                       </div>
                       <div class="asset__sha">
                         <dt>SHA-256</dt>
@@ -98,18 +112,38 @@ const primary = Object.fromEntries(
                           {a.sha256 ? (
                             <>
                               <code data-sha>{a.sha256}</code>
-                              <button type="button" class="copy" data-copy={a.sha256} aria-label={`Copy SHA-256 for ${a.file}`}>
+                              <button
+                                type="button"
+                                class="copy"
+                                data-copy={a.sha256}
+                                aria-label={`Copy SHA-256 for ${a.file}`}
+                              >
                                 Copy
                               </button>
                             </>
                           ) : (
-                            <span class="muted">published with the release</span>
+                            <a href={LINKS.checksums} rel="noopener">
+                              SHA256SUMS.txt
+                            </a>
                           )}
                         </dd>
                       </div>
                     </dl>
-                    <a class="btn btn--sm btn--block asset__btn" href={dl(a.file)} aria-label={`Download ${a.label} (${a.file})`}>
-                      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    <a
+                      class="btn btn--sm btn--block asset__btn"
+                      href={assetDownloadUrl(a.file)}
+                      aria-label={`Download ${a.label} (${a.file})`}
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                        <path
+                          d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2.6"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        />
+                      </svg>
                       Download
                     </a>
                   </li>
@@ -121,8 +155,10 @@ const primary = Object.fromEntries(
       </div>
       <p class="dl-more">
         Version {RELEASE.version} ({RELEASE.tag}), released {formatDate(RELEASE.date)}.
-        <a href={url('changelog/')}>What’s new</a> · <a href={releasePage} rel="noopener">Release on GitHub</a> ·
-        <a href={`https://github.com/${RELEASE.repo}/releases`} rel="noopener">All releases</a>
+        <a href={url('changelog/')}>Release notes</a> ·
+        <a href={LINKS.checksums} rel="noopener">SHA256SUMS.txt</a> ·
+        <a href={LINKS.tagRelease} rel="noopener">Release on GitHub</a> ·
+        <a href={LINKS.releases} rel="noopener">All releases</a>
       </p>
     </div>
   </section>
@@ -131,55 +167,55 @@ const primary = Object.fromEntries(
     <div class="wrap">
       <header class="section-head">
         <p class="eyebrow">First launch</p>
-        <h2 id="first-launch-title" class="h2">“Unidentified developer”? <span class="grad-text">That’s us.</span></h2>
+        <h2 id="first-launch-title" class="h2">“Unidentified developer”? <span class="grad-text">That’s normal.</span></h2>
         <p class="lede">
-          Pre-release builds aren’t code-signed or notarized yet, so your OS plays it safe the first time. Here’s how to
-          tell it Sayzap is fine. You only do this once.
+          Sayzap’s free CI builds aren’t signed with paid Apple or Microsoft certificates yet, so your OS asks you to
+          confirm the very first launch. You only do this once — or you can <a href={LINKS.building} rel="noopener">build from source</a>.
         </p>
       </header>
       <div class="howto">
         <article class="howto__card card">
-          <h3 class="h3">macOS</h3>
+          <h3 class="h3">macOS (Gatekeeper)</h3>
           <p class="howto__msg mono">“Sayzap” can’t be opened because Apple cannot check it for malicious software.</p>
           <ol>
-            <li>Open the <code>.dmg</code> and drag <strong>Sayzap</strong> into <strong>Applications</strong>.</li>
+            <li>Open <code>Sayzap-macOS-universal.dmg</code> and drag <strong>Sayzap</strong> into <strong>Applications</strong>.</li>
             <li>
-              <strong>macOS 13–14:</strong> in Applications, right-click (or Control-click) Sayzap › <strong>Open</strong>,
+              <strong>macOS 15+ (Sequoia / Tahoe):</strong> open Sayzap once and dismiss the warning, then open
+              <strong>System Settings › Privacy &amp; Security</strong>, scroll to the bottom and click
+              <strong>Open Anyway</strong>.
+            </li>
+            <li>
+              <strong>macOS 13–14:</strong> right-click (or Control-click) Sayzap in Applications › <strong>Open</strong>,
               then click <strong>Open</strong> again.
             </li>
-            <li>
-              <strong>macOS 15 and later</strong> (or if there’s no Open button): try opening Sayzap once, then go to
-              <strong>System Settings › Privacy &amp; Security</strong>, scroll down and click
-              <strong>Open Anyway</strong> next to the Sayzap message.
-            </li>
-            <li>The first-run guide then asks for microphone and Accessibility access.</li>
+            <li>Grant <strong>Microphone</strong> and <strong>Accessibility</strong> (plus <strong>Input Monitoring</strong> if prompted) in the first-run guide.</li>
           </ol>
         </article>
         <article class="howto__card card">
-          <h3 class="h3">Windows</h3>
+          <h3 class="h3">Windows (SmartScreen)</h3>
           <p class="howto__msg mono">Windows protected your PC — Microsoft Defender SmartScreen prevented an unrecognized app from starting.</p>
           <ol>
-            <li>Run <code>Sayzap-Windows-x64-Setup.exe</code> — or unzip the portable build and run Sayzap from that folder.</li>
-            <li>When SmartScreen appears, click <strong>More info</strong>.</li>
+            <li>Run <code>Sayzap-Windows-x64-Setup.exe</code> — or unzip the portable build and launch <code>sayzap.exe</code> from that folder.</li>
+            <li>When the blue SmartScreen prompt appears, click <strong>More info</strong>.</li>
             <li>Click <strong>Run anyway</strong>.</li>
-            <li>The first-run guide then checks your microphone.</li>
+            <li>Complete the first-run guide to verify your microphone and pick your local models.</li>
           </ol>
         </article>
         <article class="howto__card card">
           <h3 class="h3">Linux</h3>
-          <p class="howto__msg mono">AppImage: make it executable, then run it.</p>
+          <p class="howto__msg mono">AppImage: mark executable, then launch.</p>
           <pre><code>chmod +x Sayzap-Linux-x86_64.AppImage
 ./Sayzap-Linux-x86_64.AppImage</code></pre>
           <p>Debian / Ubuntu:</p>
           <pre><code>sudo apt install ./Sayzap-Linux-amd64.deb</code></pre>
           <p class="small muted">
-            Most AppImages need FUSE 2 — if it won’t start, install your distro’s <code>libfuse2</code> package.
+            AppImages require FUSE 2 (<code>libfuse2</code> or <code>libfuse2t64</code> on Ubuntu 24.04+).
           </p>
-          <h4 class="howto__sub">Wayland</h4>
+          <h4 class="howto__sub">Wayland portals</h4>
           <p class="small muted">
-            Sayzap supports X11 and Wayland. Wayland is stricter about global hotkeys and apps typing into other apps, so
-            the details vary by desktop (GNOME, KDE Plasma, Sway…). If an app won’t accept typed text, Sayzap pastes it
-            instead and restores your clipboard.
+            On X11, hotkeys and typing work immediately. On Wayland, Sayzap uses the <code>GlobalShortcuts</code> and
+            <code>RemoteDesktop</code> portals (recent KDE Plasma and GNOME). Elsewhere, Sayzap copies the result so you
+            can press <code>Ctrl+V</code>.
           </p>
         </article>
       </div>
@@ -189,9 +225,12 @@ const primary = Object.fromEntries(
   <section id="verify" class="section" aria-labelledby="verify-title">
     <div class="wrap wrap--narrow">
       <header class="section-head">
-        <p class="eyebrow">Optional</p>
+        <p class="eyebrow">Integrity</p>
         <h2 id="verify-title" class="h2">Verify your download</h2>
-        <p class="lede">Compare the output with the SHA-256 listed next to the file above.</p>
+        <p class="lede">
+          Compare your file’s hash against the SHA-256 above or
+          <a href={LINKS.checksums} rel="noopener"><code>SHA256SUMS.txt</code></a> from GitHub Releases.
+        </p>
       </header>
       <dl class="verify">
         <div><dt>macOS</dt><dd><pre><code>shasum -a 256 Sayzap-macOS-universal.dmg</code></pre></dd></div>
@@ -221,20 +260,20 @@ const primary = Object.fromEntries(
             </tr>
           </thead>
           <tbody>
-            <tr><th scope="row">System</th><td>macOS 13 or later</td><td>Windows 10 or 11 (64-bit)</td><td>x64, X11 or Wayland</td></tr>
+            <tr><th scope="row">System</th><td>macOS 13 (Ventura) or later</td><td>Windows 10 or 11 (64-bit)</td><td>x64, X11 or Wayland</td></tr>
             <tr><th scope="row">Processor</th><td>Apple silicon or Intel</td><td>x64</td><td>x64</td></tr>
-            <tr><th scope="row">GPU acceleration</th><td>Metal</td><td>Vulkan (CPU fallback)</td><td>Vulkan (CPU fallback)</td></tr>
-            <tr><th scope="row">Package</th><td>Universal .dmg</td><td>Installer or portable .zip</td><td>AppImage or .deb</td></tr>
-            <tr><th scope="row">Download</th><td colspan="3">≈25–40 MB app, plus a speech model of ≈60 MB–1.9 GB on first run</td></tr>
-            <tr><th scope="row">Permissions</th><td>Microphone &amp; Accessibility</td><td>Microphone</td><td>Microphone</td></tr>
+            <tr><th scope="row">GPU acceleration</th><td>Metal (CPU fallback)</td><td>Vulkan (CPU fallback)</td><td>Vulkan (CPU fallback)</td></tr>
+            <tr><th scope="row">Package</th><td>Universal .dmg</td><td>Installer (.exe) or portable .zip</td><td>AppImage or .deb</td></tr>
+            <tr><th scope="row">Disk space</th><td colspan="3">~25–45 MB app + 60 MB–874 MB speech model + optional 533 MB–2.74 GB Qwen3.5 cleanup model</td></tr>
+            <tr><th scope="row">Permissions</th><td>Microphone, Accessibility &amp; Input Monitoring</td><td>Microphone</td><td>Microphone (PipeWire / PulseAudio / ALSA)</td></tr>
           </tbody>
         </table>
       </div>
       <div class="dl-after">
         <p>
-          <strong>Hooked after the trial?</strong> One license, {SITE.seats} of your computers, any mix of OSes.
+          <strong>Prefer compiling from source?</strong> Sayzap is MIT licensed with zero proprietary dependencies.
         </p>
-        <a class="btn btn--zap" href={url('buy/')}>Buy — {PRICE.launchLabel}</a>
+        <a class="btn btn--volt" href={LINKS.building} rel="noopener">Read the build guide →</a>
       </div>
     </div>
   </section>
@@ -299,7 +338,7 @@ const primary = Object.fromEntries(
     justify-items: start;
   }
   .dl-title {
-    font-size: clamp(2.8rem, 1.5rem + 5.4vw, 5.6rem);
+    font-size: clamp(2.6rem, 1.5rem + 5.2vw, 5.4rem);
     line-height: 0.92;
     letter-spacing: -0.05em;
   }
@@ -308,6 +347,11 @@ const primary = Object.fromEntries(
     gap: 10px;
     justify-items: start;
   }
+  .dl-cta__row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
   .dl-detect {
     font-size: 0.8125rem;
     color: var(--text-2);
@@ -315,7 +359,7 @@ const primary = Object.fromEntries(
     overflow-wrap: anywhere;
   }
   .dl-pre {
-    max-width: 760px;
+    max-width: 780px;
   }
   .dl-list {
     padding-top: 12px;
@@ -536,6 +580,15 @@ const primary = Object.fromEntries(
     border: 2px dashed var(--line-mid);
   }
 
+  @media (max-width: 479px) {
+    .dl-cta__row {
+      display: grid;
+      width: 100%;
+    }
+    .dl-cta__row .btn {
+      width: 100%;
+    }
+  }
   @media (min-width: 900px) {
     .os-cards {
       grid-template-columns: repeat(3, minmax(0, 1fr));

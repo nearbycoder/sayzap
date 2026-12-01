@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Lists every Rust crate compiled into the shipped binaries (sayzap, sayzap-engine) with its
-license, and fails if any license isn't on the allowlist of licenses that permit closed-source
-commercial redistribution.
+license, and fails if any license isn't on the allowlist of licenses that permit free public
+open-source redistribution.
 
     scripts/release/rust-licenses.py [--target <triple>] [--out licenses/RUST_CRATES.md]
 """
 import argparse, json, re, subprocess, sys
 
-# SPDX ids that allow redistribution in a proprietary binary (with notice).
+# SPDX ids that allow free public redistribution in an MIT-licensed release (with notice).
 ALLOWED = {
     "MIT", "MIT-0", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause",
     "ISC", "Zlib", "Unicode-3.0", "Unicode-DFS-2016", "CC0-1.0", "BSL-1.0", "OFL-1.1", "0BSD",
@@ -73,7 +73,7 @@ def main():
         for n, v, l in bad:
             print(f"  {n} {v}: {l}", file=sys.stderr)
         sys.exit(1)
-    print(f"{len(rows)} crates, all licenses allow commercial redistribution", file=sys.stderr)
+    print(f"{len(rows)} crates, all licenses allow free public redistribution", file=sys.stderr)
 
 
 if __name__ == "__main__":

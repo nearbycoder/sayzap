@@ -9,28 +9,30 @@ const webp = import.meta.env.PROD; // .webp twins are generated at build time (s
 const toWebp = (src: string) => src.replace(/\.png$/, '.webp');
 
 const captions: Record<(typeof APP_SCREENS)[number], { title: string; text: string }> = {
-  home: { title: 'Home', text: 'Open it from the menu bar or system tray.' },
-  history: { title: 'History', text: 'Every dictation, searchable, stored only on your machine.' },
-  styles: { title: 'Styles', text: 'Per-app rules and rewrite modes.' },
-  models: { title: 'Models', text: 'Pick the Whisper model that fits your machine.' },
-  license: { title: 'License', text: 'Paste a key or click the activation link — verified offline.' },
-  onboarding: { title: 'First run', text: 'A guide for mic (and on macOS, Accessibility) permissions.' },
+  home: { title: 'Home', text: 'Your live push-to-talk status, shortcut guide and recent dictations in one calm view.' },
+  history: { title: 'History', text: 'Every dictation, searchable, stored only on your machine — copy, inspect raw text, or clear anytime.' },
+  styles: { title: 'Styles', text: 'Six cleanup modes and per-app rules (Slack → Chat, Mail → Email, VS Code → Code comment).' },
+  vocabulary: { title: 'Vocabulary', text: 'Teach Sayzap names, jargon and automatic text replacements so tricky words land right every time.' },
+  models: { title: 'Models', text: 'Pick the Whisper speech model and optional Qwen3.5 cleanup model sized to your RAM and GPU.' },
+  settings: { title: 'Settings', text: 'Custom hotkeys, audio input, HUD position, insertion mode, history retention and update checks.' },
+  about: { title: 'About', text: 'MIT open-source info, signed update checker and embedded third-party notices.' },
+  onboarding: { title: 'First run', text: 'Guided microphone, permission and model setup — straight into dictating in under a minute.' },
 };
 const screens = APP_SCREENS.map((id) => ({ id, ...captions[id], shot: appScreenshot(id) }));
 ---
 
 <section class="section realapp" aria-labelledby="realapp-title" id="tour">
-  <div class="wrap">
+  <div class="wrap wrap--wide">
     <SectionHead id="realapp-title" index="04" kicker="The real thing">
       <Fragment slot="title">Meet the app.</Fragment>
-      A native window, a tray icon and a tiny HUD. That’s the whole footprint.
+      A native Rust + Rune window, a tray icon and a tiny floating HUD. Every screenshot below comes straight from Sayzap.
     </SectionHead>
 
-    <div class="realapp__grid">
+    <div class="realapp__grid" data-reveal>
       <figure class="hudrec">
         <div class="hudrec__frame">
           {
-            hasVideo ? (
+            hasVideo && (
               <video
                 class="hudrec__video"
                 data-hud-video
@@ -46,49 +48,18 @@ const screens = APP_SCREENS.map((id) => ({ id, ...captions[id], shot: appScreens
                 {video.webm && <source src={url(video.webm)} type="video/webm" />}
                 {video.mp4 && <source src={url(video.mp4)} type="video/mp4" />}
               </video>
-            ) : (
-              <div class="hudrec__ph" aria-hidden="true">
-                <span class="ph-hud">
-                  <span class="ph-hud__badge" />
-                  <span class="wavelet">
-                    <i />
-                    <i />
-                    <i />
-                    <i />
-                    <i />
-                  </span>
-                  <span class="wavelet">
-                    <i />
-                    <i />
-                    <i />
-                    <i />
-                    <i />
-                  </span>
-                  <span class="wavelet">
-                    <i />
-                    <i />
-                    <i />
-                    <i />
-                    <i />
-                  </span>
-                  <span class="ph-hud__label mono">Listening</span>
-                </span>
-              </div>
             )
           }
         </div>
-        <figcaption class="mono">
-          {
-            hasVideo
-              ? 'The floating HUD, recorded straight from Sayzap.'
-              : 'A sketch of the HUD — a recording from the real app is coming soon.'
-          }
+        <figcaption class="hudrec__cap mono">
+          <span class="hudrec__dot" aria-hidden="true"></span>
+          Real HUD capture from Sayzap’s headless demo reel — Whisper large-v3-turbo + Qwen3.5 2B on Metal.
         </figcaption>
       </figure>
 
       <div class="shots">
         <fieldset class="shots__pick">
-          <legend class="label">Screens</legend>
+          <legend class="label">App screens (follows your light / dark theme)</legend>
           <div class="shots__opts">
             {
               screens.map((s, i) => (
@@ -104,7 +75,7 @@ const screens = APP_SCREENS.map((id) => ({ id, ...captions[id], shot: appScreens
           screens.map((s) => (
             <figure class="shot" data-screen={s.id}>
               <div class="shot__frame">
-                {s.shot.light && s.shot.dark ? (
+                {s.shot.light && s.shot.dark && (
                   <>
                     <picture class="shot__img shot__img--light">
                       {webp && <source type="image/webp" srcset={url(toWebp(s.shot.light.src))} />}
@@ -114,7 +85,7 @@ const screens = APP_SCREENS.map((id) => ({ id, ...captions[id], shot: appScreens
                         height={s.shot.light.height}
                         loading="lazy"
                         decoding="async"
-                        alt={`Sayzap ${s.title} screen`}
+                        alt={`Sayzap ${s.title} screen (light theme)`}
                       />
                     </picture>
                     <picture class="shot__img shot__img--dark">
@@ -125,38 +96,10 @@ const screens = APP_SCREENS.map((id) => ({ id, ...captions[id], shot: appScreens
                         height={s.shot.dark.height}
                         loading="lazy"
                         decoding="async"
-                        alt={`Sayzap ${s.title} screen`}
+                        alt={`Sayzap ${s.title} screen (dark theme)`}
                       />
                     </picture>
                   </>
-                ) : (
-                  <div class="shot__ph" aria-hidden="true">
-                    <div class="ph-win">
-                      <div class="ph-win__bar">
-                        <i />
-                        <i />
-                        <i />
-                      </div>
-                      <div class="ph-win__body">
-                        <div class="ph-win__side">
-                          <b />
-                          <b />
-                          <b />
-                          <b />
-                          <b />
-                        </div>
-                        <div class="ph-win__main">
-                          <span class="ph-win__title">{s.title}</span>
-                          <b />
-                          <b />
-                          <b class="short" />
-                          <b />
-                          <b class="short" />
-                        </div>
-                      </div>
-                    </div>
-                    <span class="ph-tag mono">Screenshot coming soon</span>
-                  </div>
                 )}
               </div>
               <figcaption>
@@ -210,51 +153,19 @@ const screens = APP_SCREENS.map((id) => ({ id, ...captions[id], shot: appScreens
     height: 100%;
     object-fit: cover;
   }
-  .hudrec__ph {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-  }
-  .ph-hud {
-    display: inline-flex;
+  .hudrec__cap {
+    display: flex;
     align-items: center;
-    gap: 6px;
-    height: 54px;
-    padding: 0 18px 0 10px;
-    border-radius: 999px;
-    background: rgb(15 14 20 / 0.86);
-    box-shadow:
-      0 0 0 1px rgb(255 255 255 / 0.12),
-      0 20px 40px -14px rgb(15 14 20 / 0.6);
-    color: #fbf8f3;
-  }
-  .ph-hud .wavelet {
-    height: 30px;
-  }
-  .ph-hud .wavelet:nth-of-type(2) :global(i) {
-    animation-duration: 0.85s;
-  }
-  .ph-hud .wavelet:nth-of-type(3) :global(i) {
-    animation-duration: 1.3s;
-  }
-  .ph-hud__badge {
-    width: 34px;
-    height: 34px;
-    margin-right: 6px;
-    border-radius: 50%;
-    background: linear-gradient(135deg, #7c5cff, #c14be6 58%, #ff4d8d);
-  }
-  .ph-hud__label {
-    margin-left: 8px;
-    font-size: 0.72rem;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-  .hudrec figcaption {
-    font-size: 0.8125rem;
+    gap: 8px;
+    font-size: 0.78rem;
     color: var(--text-2);
+  }
+  .hudrec__dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--mint);
+    flex: none;
   }
 
   .shots {
@@ -289,17 +200,25 @@ const screens = APP_SCREENS.map((id) => ({ id, ...captions[id], shot: appScreens
   .sopt span {
     display: inline-flex;
     align-items: center;
-    min-height: 40px;
-    padding: 0 14px;
+    min-height: 38px;
+    padding: 0 13px;
     border-radius: 999px;
     border: 1.5px solid var(--line-mid);
+    background: var(--surface);
     font-weight: 700;
-    font-size: 0.9375rem;
+    font-size: 0.875rem;
+    transition:
+      transform 160ms var(--ease-spring),
+      background-color 140ms;
+  }
+  .sopt input:hover + span {
+    transform: translateY(-1px);
   }
   .sopt input:checked + span {
     background: var(--zap);
     color: var(--ink);
     border-color: var(--ink);
+    box-shadow: 2px 2px 0 var(--ink);
   }
   .sopt input:focus-visible + span {
     outline: 3px solid var(--focus);
@@ -312,10 +231,19 @@ const screens = APP_SCREENS.map((id) => ({ id, ...captions[id], shot: appScreens
   .shots:has(input[value='home']:checked) .shot[data-screen='home'],
   .shots:has(input[value='history']:checked) .shot[data-screen='history'],
   .shots:has(input[value='styles']:checked) .shot[data-screen='styles'],
+  .shots:has(input[value='vocabulary']:checked) .shot[data-screen='vocabulary'],
   .shots:has(input[value='models']:checked) .shot[data-screen='models'],
-  .shots:has(input[value='license']:checked) .shot[data-screen='license'],
+  .shots:has(input[value='settings']:checked) .shot[data-screen='settings'],
+  .shots:has(input[value='about']:checked) .shot[data-screen='about'],
   .shots:has(input[value='onboarding']:checked) .shot[data-screen='onboarding'] {
     display: grid;
+    animation: shot-in 260ms var(--ease-out);
+  }
+  @keyframes shot-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
   }
   @supports not selector(:has(*)) {
     .shot {
@@ -327,6 +255,7 @@ const screens = APP_SCREENS.map((id) => ({ id, ...captions[id], shot: appScreens
     border-radius: var(--radius);
     overflow: hidden;
     border: 2px solid var(--card-border);
+    box-shadow: var(--shadow-hard);
     background: var(--surface-2);
   }
   .shot__img img {
@@ -357,95 +286,9 @@ const screens = APP_SCREENS.map((id) => ({ id, ...captions[id], shot: appScreens
     color: var(--text);
   }
 
-  .shot__ph {
-    position: relative;
-    aspect-ratio: 16 / 10;
-    display: grid;
-    place-items: center;
-    padding: 6%;
-    background: var(--wall);
-  }
-  .ph-win {
-    width: 100%;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    border-radius: 12px;
-    background: var(--scene-window);
-    box-shadow:
-      0 0 0 1px var(--scene-line),
-      0 18px 40px -16px rgb(15 14 20 / 0.5);
-    overflow: hidden;
-  }
-  .ph-win__bar {
-    display: flex;
-    gap: 5px;
-    padding: 9px 11px;
-    background: var(--scene-chrome);
-    border-bottom: 1px solid var(--scene-line);
-  }
-  .ph-win__bar i {
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: var(--scene-line);
-  }
-  .ph-win__body {
-    flex: 1;
-    display: flex;
-    min-height: 0;
-  }
-  .ph-win__side {
-    width: 26%;
-    display: grid;
-    align-content: start;
-    gap: 8px;
-    padding: 14px 10px;
-    background: var(--scene-chrome);
-    border-right: 1px solid var(--scene-line);
-  }
-  .ph-win__side b,
-  .ph-win__main b {
-    display: block;
-    height: 9px;
-    border-radius: 5px;
-    background: var(--scene-line);
-  }
-  .ph-win__side b:first-child {
-    background: color-mix(in srgb, var(--volt) 55%, transparent);
-  }
-  .ph-win__main {
-    flex: 1;
-    display: grid;
-    align-content: start;
-    gap: 10px;
-    padding: 14px 16px;
-  }
-  .ph-win__main .short {
-    width: 60%;
-  }
-  .ph-win__title {
-    font-weight: 800;
-    font-size: clamp(1rem, 0.8rem + 1vw, 1.5rem);
-    letter-spacing: -0.02em;
-    color: var(--scene-text);
-    margin-bottom: 4px;
-  }
-  .ph-tag {
-    position: absolute;
-    right: 12px;
-    bottom: 12px;
-    padding: 4px 10px;
-    border-radius: 999px;
-    background: var(--ink);
-    color: var(--paper);
-    font-size: 0.6875rem;
-    letter-spacing: 0.04em;
-  }
-
   @media (min-width: 980px) {
     .realapp__grid {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
       align-items: start;
     }
   }

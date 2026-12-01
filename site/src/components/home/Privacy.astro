@@ -1,22 +1,27 @@
 ---
 import SectionHead from '../SectionHead.astro';
 import { url } from '../../lib/url';
+import { LINKS } from '../../config';
 ---
 
 <section class="section privacy theme-dark themed" aria-labelledby="privacy-title" id="privacy">
   <div class="privacy__bg" aria-hidden="true"></div>
-  <div class="wrap privacy__grid">
+  <div class="wrap privacy__grid" data-reveal>
     <div class="privacy__copy">
       <SectionHead id="privacy-title" index="05" kicker="Privacy">
         <Fragment slot="title">Your voice never leaves <span class="grad-text">your machine.</span></Fragment>
-        Speech-to-text and cleanup both run on your computer. No account to create, nothing phoning home.
+        Speech-to-text and cleanup both run on your computer. No account to create, nothing phoning home — and the
+        entire codebase is open source so you can verify it yourself.
       </SectionHead>
       <ul class="promises" role="list">
-        <li><strong>No account.</strong> Download, run, talk.</li>
-        <li><strong>No telemetry, no analytics.</strong> We don’t track how you use Sayzap.</li>
-        <li><strong>Audio and text stay put.</strong> What you say is transcribed and cleaned up locally.</li>
-        <li><strong>Local history, your rules.</strong> Stored on your machine. Turn it off or auto-clear it.</li>
-        <li><strong>Offline activation.</strong> Your license key is checked on your machine — no server involved.</li>
+        <li><strong>No account.</strong> Download, launch, talk.</li>
+        <li><strong>No telemetry, no analytics.</strong> Zero crash beacons, zero usage tracking, zero IDs.</li>
+        <li><strong>Audio and text stay put.</strong> Transcribed and cleaned up locally on your CPU or GPU.</li>
+        <li><strong>Local history, your rules.</strong> Plain JSONL on your disk. Switch it off or auto-prune it.</li>
+        <li>
+          <strong>Auditable open source.</strong> Read every network call in the
+          <a href={LINKS.repo} rel="noopener">public GitHub repository</a>.
+        </li>
       </ul>
     </div>
 
@@ -29,16 +34,20 @@ import { url } from '../../lib/url';
         <li class="req">
           <span class="req__n mono" aria-hidden="true">01</span>
           <div class="req__body">
-            <p class="req__host mono">Hugging Face <span class="req__verb">· model download</span></p>
-            <p class="req__when">On first run, or when you choose a different model. Every file is checksum-verified.</p>
+            <p class="req__host mono">huggingface.co <span class="req__verb">· model download</span></p>
+            <p class="req__when">
+              On first run, or when you install another model. Every URL is pinned to a revision and SHA-256 verified.
+            </p>
           </div>
-          <span class="req__tag req__tag--need">as needed</span>
+          <span class="req__tag req__tag--need">on demand</span>
         </li>
         <li class="req">
           <span class="req__n mono" aria-hidden="true">02</span>
           <div class="req__body">
-            <p class="req__host mono">GitHub Releases <span class="req__verb">· update check</span></p>
-            <p class="req__when">Looks for a newer version. Optional — you can switch it off.</p>
+            <p class="req__host mono">api.github.com <span class="req__verb">· update check</span></p>
+            <p class="req__when">
+              Checks <code>nearbycoder/sayzap</code> releases for an Ed25519-signed manifest. Optional — switch off in Settings.
+            </p>
           </div>
           <span class="req__tag">optional</span>
         </li>
@@ -50,8 +59,8 @@ import { url } from '../../lib/url';
   </div>
   <div class="wrap">
     <p class="privacy__site">
-      <strong>And this website?</strong> No cookies, no analytics, self-hosted fonts. Stripe.js loads only on the
-      <a href={url('buy/')}>checkout page</a>. Read the <a href={url('privacy/')}>privacy policy</a>.
+      <strong>And this website?</strong> No cookies, no analytics, zero third-party scripts, self-hosted fonts. Read the
+      full <a href={url('privacy/')}>privacy page</a>.
     </p>
   </div>
 </section>

@@ -12,13 +12,13 @@ mod state;
 mod tray;
 mod ui;
 
-use rune::{App, AppSpec, LiveText, OverlayOptions, OverlaySpec, TextEdit, Tx, WindowOptions};
+use rune::{App, AppSpec, LiveText, OverlayOptions, OverlaySpec, Tx, WindowOptions};
 use sayzap_core::paths::Paths;
 use sayzap_core::settings::Settings;
 
 use crate::controller::{Controller, Ports};
 use crate::hud::{Hud, Waveform};
-use crate::state::{Cmd, Page, Ui};
+use crate::state::{Cmd, Ui};
 
 pub const APP_ID: &str = "io.github.nearbycoder.sayzap";
 const WINDOW: (f32, f32) = (960.0, 700.0);
@@ -43,20 +43,6 @@ fn spec(init: fn() -> Ui) -> AppSpec<Ui> {
         families: ui::brand::FAMILIES,
         min_size: Some((780.0, 560.0)),
         ..AppSpec::new("Sayzap", WINDOW, init, ui::view)
-    }
-}
-
-pub(crate) fn on_open_url(ui: &mut Ui, url: &str, _tx: &mut Tx) {
-    // Only our own activation links; everything else is ignored.
-    if let Some(key) = sayzap_license::key_from_deep_link(url) {
-        ui.page = Page::License;
-        ui.license_edit = TextEdit::new(&key);
-        ui.license_message = None;
-        ui.send(Cmd::Activate(key));
-        if let Some(app) = &ui.app {
-            app.set_dock_icon(true);
-            app.open();
-        }
     }
 }
 
@@ -100,13 +86,12 @@ fn main() {
             std::process::exit(2);
         }
         // Scenes and tests: the real views with demo data.
-        App::new(spec(demo_ui)).on_open_url(on_open_url).run();
+        App::new(spec(demo_ui)).run();
         return;
     }
 
-    rune::url_schemes(["sayzap"]);
     if !rune::single_instance(APP_ID) {
-        // Another Sayzap is running; it received our arguments (e.g. an activation link).
+        // Another Sayzap is running.
         return;
     }
     rune::prewarm_gpu();
@@ -115,6 +100,7 @@ fn main() {
         eprintln!("Sayzap can't create its data folders: {e}");
     }
     logging::init(&paths.logs);
+    paths.cleanup_legacy_beta_files();
     let settings = Settings::load(&paths.settings_file());
     let background = args.iter().any(|a| a == "--background");
     let show_window = !settings.onboarding_done || !background;
@@ -123,7 +109,6 @@ fn main() {
     let mut app = App::new(spec(|| Ui::new(Settings::default())))
         .keep_running()
         .app_id(APP_ID)
-        .on_open_url(on_open_url)
         .on_close(on_close);
     if cfg!(target_os = "macos") {
         app = app.accessory();

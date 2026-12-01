@@ -4,40 +4,36 @@ import release from './data/release.json';
 export const SITE = site;
 export const RELEASE = release;
 
-/** Legal pages show a DRAFT notice and stay noindex until the owner approves them. */
-export const LEGAL_DRAFT: boolean = site.legalDraft;
-
-export const PRICE = {
-  launch: site.price.launch,
-  regular: site.price.regular,
-  currency: site.price.currency,
-  launchLabel: `$${site.price.launch}`,
-  regularLabel: `$${site.price.regular}`,
-};
-
-/** Checkout/license service. Build-time only — never overridable at runtime. */
-export const API_BASE: string = (import.meta.env.PUBLIC_API_BASE || 'http://localhost:4340').replace(/\/+$/, '');
-
-/**
- * Where people reach support. Until the support mailbox exists (`supportEmailLive` in
- * site.json), public pages point to the GitHub issues page instead of a placeholder address.
- */
-export const SUPPORT = site.supportEmailLive
-  ? { href: `mailto:${site.supportEmail}`, label: site.supportEmail }
-  : { href: site.supportUrl, label: 'GitHub issues' };
+const repoUrl = `https://github.com/${site.repo}`;
 
 export const LINKS = {
-  releases: `https://github.com/${release.repo}/releases`,
-  repo: `https://github.com/${release.repo}`,
-  support: SUPPORT.href,
+  repo: repoUrl,
+  releases: `${repoUrl}/releases`,
+  latestRelease: `${repoUrl}/releases/latest`,
+  tagRelease: `${repoUrl}/releases/tag/${release.tag}`,
+  checksums: `${repoUrl}/releases/latest/download/SHA256SUMS.txt`,
+  issues: site.issuesUrl,
+  license: `${repoUrl}/blob/main/LICENSE`,
+  building: `${repoUrl}/blob/main/docs/BUILDING.md`,
+  userGuide: `${repoUrl}/blob/main/docs/USER-GUIDE.md`,
+  troubleshooting: `${repoUrl}/blob/main/docs/TROUBLESHOOTING.md`,
+  architecture: `${repoUrl}/blob/main/ARCHITECTURE.md`,
+  security: `${repoUrl}/blob/main/SECURITY.md`,
 };
 
-/** Competitor prices as listed on their own pages (docs/brand.md, checked Nov 30, 2026). */
+export function assetDownloadUrl(file: string): string {
+  if (release.prerelease) {
+    return `https://github.com/${release.repo}/releases/download/${release.tag}/${file}`;
+  }
+  return `https://github.com/${release.repo}/releases/latest/download/${file}`;
+}
+
+/** Competitor individual-plan rates as published on their sites (checked Nov 30, 2026). */
 export const COMPARISON = {
   checkedOn: site.comparisonCheckedOn,
   checkedOnLabel: 'Nov 30, 2026',
   sources: [
-    { name: 'wisprflow.ai/pricing', url: 'https://wisprflow.ai/pricing' },
+    { name: 'wisprflow.ai', url: 'https://wisprflow.ai/pricing' },
     { name: 'superwhisper.com', url: 'https://superwhisper.com' },
   ],
 };

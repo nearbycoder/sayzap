@@ -20,7 +20,6 @@ tooling = ["rune/tooling"]
 [dependencies]
 sayzap-core.workspace = true
 sayzap-proto.workspace = true
-sayzap-license.workspace = true
 sayzap-platform.workspace = true
 rune = { workspace = true, features = ["native-file-dialog"] }
 rune-kit.workspace = true

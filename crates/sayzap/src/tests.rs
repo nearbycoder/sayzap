@@ -1,19 +1,21 @@
 //! Headless UI tests: the real views driven through Rune's Runtime (no window, virtual clock).
-//! They cover every screen in both themes, the first-run guide, trial expiry, buying and
-//! activating (by paste and by deep link), error states, keyboard navigation and screen-reader
-//! names.
+//! They cover every screen in both themes, multiple window sizes and scales, the first-run guide,
+//! legacy beta upgrade cleanup, zero paywall/license gating, error states, keyboard navigation
+//! and screen-reader names.
 
-use rune::{Env, Key, KeyEvent, Mods, Runtime, Tx};
+use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
 use crate::scenes;
 use crate::state::*;
 
-const DEMO_KEY: &str = "SZ1-05D020B95KD800938NKRKAYDXW1H2RKNF5JQ4G35F1GPTW3CCMQ66VVDY4X4PNRJSKBGYXVD46EKFAVZGPE3F7AC9380EQV665DFJSDAANN5NEP5677RH8SA1ZY8TV8Q9KDCHV2PZCM64EVSH0Q9GPKJ6KV0038";
-
 fn rt_with(scene: fn(&mut Ui), dark: bool) -> Runtime<Ui> {
+    rt_sized(scene, (960.0, 700.0), dark, 2.0)
+}
+
+fn rt_sized(scene: fn(&mut Ui), size: (f32, f32), dark: bool, scale: f32) -> Runtime<Ui> {
     let mut ui = Ui::new(sayzap_core::settings::Settings::default());
     scene(&mut ui);
-    let mut rt = Runtime::new(ui, crate::ui::view, (960.0, 700.0), Env::new(dark, 2.0));
+    let mut rt = Runtime::new(ui, crate::ui::view, size, Env::new(dark, scale));
     rt.frame(0.0);
     rt
 }
@@ -61,10 +63,6 @@ fn text_of(rt: &Runtime<Ui>, key: &str) -> String {
     if inner.is_empty() { e.label.clone().unwrap_or_default() } else { inner.join(" ") }
 }
 
-fn label_of(rt: &Runtime<Ui>, key: &str) -> Option<String> {
-    rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).and_then(|e| e.label)
-}
-
 /// Reads the state without re-rendering.
 fn read<T>(rt: &mut Runtime<Ui>, f: impl FnOnce(&Ui) -> T) -> T {
     let mut out = None;
@@ -104,6 +102,80 @@ fn every_control_has_a_name_for_screen_readers() {
             assert!(!spoken.trim().is_empty(), "{name}: focusable {:?} ({}) has no accessible name", e.key, e.role);
         }
     }
+}
+
+#[test]
+fn no_paywall_or_trial_ui_exists_anywhere() {
+    let banned = ["trial", "buy sayzap", "license key", "free minutes", "$49", "$69", "stripe", "eula", "activate"];
+    for (name, scene) in scenes::SCENES {
+        let rt = open(*scene);
+        let all_text = texts(&rt).to_lowercase();
+        for term in banned {
+            assert!(!all_text.contains(term), "scene {name:?} still contains paywall copy {term:?}: {all_text}");
+        }
+    }
+    // Check tray menu too.
+    let items = crate::tray::menu(&scenes::demo_snapshot(), &sayzap_core::settings::Settings::default());
+    let tray_str = format!("{items:?}").to_lowercase();
+    for term in banned {
+        assert!(!tray_str.contains(term), "tray menu still contains paywall copy {term:?}: {tray_str}");
+    }
+}
+
+#[test]
+fn upgraded_beta_on_day_15_with_leftover_license_opens_ungated() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = sayzap_core::paths::Paths::rooted(dir.path().to_path_buf());
+    paths.ensure().unwrap();
+
+    // Simulate an installed v1.0.0-beta.1 on day 15 (trial expired, 5-minute daily allowance used up)
+    // plus a leftover license.json file.
+    let usage_path = paths.config.join("usage.json");
+    let license_path = paths.config.join("license.json");
+    std::fs::write(
+        &usage_path,
+        r#"{"first_run":"2026-11-01T00:00:00Z","day":"2026-12-01","seconds_today":300,"total_seconds":7200,"dictations":150}"#,
+    )
+    .unwrap();
+    std::fs::write(&license_path, r#"{"key":"SZ1-OLD-BETA-TEST-KEY","activated_at":"2026-11-02T00:00:00Z"}"#).unwrap();
+
+    let mut existing = sayzap_core::settings::Settings::default();
+    existing.onboarding_done = true;
+    existing.save(&paths.settings_file()).unwrap();
+
+    // Startup cleans up legacy beta files and opens straight into the full product.
+    paths.cleanup_legacy_beta_files();
+    assert!(!usage_path.exists(), "legacy usage.json should be quietly deleted");
+    assert!(!license_path.exists(), "legacy license.json should be quietly deleted");
+
+    let settings = sayzap_core::settings::Settings::load(&paths.settings_file());
+    let mut ui = Ui::new(settings);
+    assert!(ui.onboarding.is_none(), "returning beta user skips onboarding straight to main window");
+    ui.snap = scenes::demo_snapshot();
+    let mut rt = Runtime::new(ui, crate::ui::view, (960.0, 700.0), Env::new(false, 2.0));
+    rt.frame(0.0);
+
+    assert!(has(&rt, "page-home"), "opens directly onto Home");
+    assert!(has(&rt, "start-dictation"), "dictation is immediately available");
+    click(&mut rt, "start-dictation");
+    assert!(matches!(sent(&mut rt).last(), Some(Cmd::ToggleDictation)));
+}
+
+#[test]
+fn about_page_and_settings_about_show_foss_metadata_and_updates() {
+    let mut rt = open(scenes::about);
+    let t = texts(&rt);
+    assert!(t.contains(sayzap_core::APP_VERSION), "version missing on About: {t}");
+    assert!(t.contains("Free and open source (MIT)"), "MIT notice missing on About: {t}");
+    click(&mut rt, "source-code");
+    assert!(matches!(sent(&mut rt).last(), Some(Cmd::OpenUrl(u)) if u == sayzap_core::SOURCE_URL));
+    click(&mut rt, "check-updates");
+    assert!(matches!(sent(&mut rt).last(), Some(Cmd::CheckUpdates)));
+
+    let rt_settings = open(scenes::settings);
+    let ts = texts(&rt_settings);
+    assert!(ts.contains("Free and open source (MIT)"), "MIT notice missing in Settings About section: {ts}");
+    assert!(ts.contains(sayzap_core::APP_VERSION), "version missing in Settings About section: {ts}");
 }
 
 #[test]
@@ -222,92 +294,6 @@ fn every_page_opens_from_the_sidebar() {
 }
 
 #[test]
-fn trial_then_free_plan_after_expiry() {
-    let mut rt = open(scenes::license_trial);
-    assert!(text_of(&rt, "status-title").starts_with("Free trial ·"));
-    assert!(has(&rt, "buy-card"));
-    assert_eq!(text_of(&rt, "price-now"), "$49");
-    assert_eq!(text_of(&rt, "price-was"), "$69");
-    assert_eq!(label_of(&rt, "price-was").as_deref(), Some("Regular price 69 dollars"), "the strikethrough is spoken as words");
-
-    // The trial ran out: 5 free minutes a day, with a clear way to buy.
-    rt.update(|ui, _| ui.snap.license = Some(LicenseView::Free { seconds_left: 132 }));
-    settle(&mut rt);
-    assert_eq!(text_of(&rt, "status-title"), "Free plan");
-    assert!(text_of(&rt, "status-body").starts_with("2:12 of today's 5 free minutes left"));
-    assert!(texts(&rt).contains("Free plan"), "the sidebar badge says so too");
-    click(&mut rt, "buy");
-    assert!(matches!(sent(&mut rt).last(), Some(Cmd::OpenUrl(u)) if u == sayzap_core::BUY_URL));
-
-    // Used up for today.
-    rt.update(|ui, _| ui.snap.license = Some(LicenseView::Free { seconds_left: 0 }));
-    settle(&mut rt);
-    assert!(text_of(&rt, "status-body").starts_with("0:00 of today's"));
-}
-
-#[test]
-fn activating_a_pasted_key() {
-    let mut rt = open(scenes::license_trial);
-    click(&mut rt, "activate-button");
-    assert_eq!(read(&mut rt, |ui| ui.license_message.clone()), Some((false, "Paste your license key first.".to_string())));
-    assert!(has(&rt, "license-message"));
-
-    click(&mut rt, "license-input");
-    rt.paste(format!("  {DEMO_KEY}\n"));
-    settle(&mut rt);
-    click(&mut rt, "activate-button");
-    assert!(matches!(sent(&mut rt).last(), Some(Cmd::Activate(k)) if k == DEMO_KEY));
-
-    // The controller's answer shows up next to the field.
-    rt.update(|ui, _| ui.license_message = Some((false, sayzap_license::LicenseError::BadSignature.to_string())));
-    settle(&mut rt);
-    assert_eq!(text_of(&rt, "license-message"), sayzap_license::LicenseError::BadSignature.to_string());
-    rt.update(|ui, _| {
-        ui.license_message = None;
-        ui.snap.license = Some(LicenseView::Licensed { email: "buyer@example.com".into(), short_id: "SZ-0123-4567".into(), test: true });
-    });
-    settle(&mut rt);
-    assert_eq!(text_of(&rt, "licensed-title"), "Sayzap is yours");
-    assert!(text_of(&rt, "licensed-to").contains("buyer@example.com"));
-    assert!(has(&rt, "test-chip"), "test keys are labeled as such");
-    assert!(!has(&rt, "buy-card") && !has(&rt, "activate"));
-}
-
-#[test]
-fn activation_link_from_the_receipt() {
-    let link = sayzap_license::deep_link(DEMO_KEY);
-    let mut rt = open(scenes::home);
-    rt.update(|ui, tx: &mut Tx| crate::on_open_url(ui, &link, tx));
-    settle(&mut rt);
-    assert_eq!(read(&mut rt, |ui| ui.page), Page::License);
-    assert_eq!(read(&mut rt, |ui| ui.license_edit.text.clone()), DEMO_KEY);
-    assert!(matches!(sent(&mut rt).last(), Some(Cmd::Activate(k)) if k == DEMO_KEY));
-
-    // Anything else is ignored.
-    for other in ["sayzap://settings", "https://example.com/activate?key=SZ1-0", "sayzap://activate?key=", "mailto:x@example.com"] {
-        let mut rt = open(scenes::home);
-        rt.update(|ui, tx: &mut Tx| crate::on_open_url(ui, other, tx));
-        assert!(sent(&mut rt).is_empty(), "{other} did something");
-        assert_eq!(read(&mut rt, |ui| ui.page), Page::Home);
-    }
-}
-
-#[test]
-fn deactivate_and_move_to_another_computer() {
-    let mut rt = open(scenes::license_licensed);
-    click(&mut rt, "deactivate");
-    assert!(matches!(sent(&mut rt).last(), Some(Cmd::Deactivate)));
-    rt.update(|ui, _| {
-        ui.snap.license = Some(LicenseView::Free { seconds_left: 300 });
-        ui.transfer_key = Some(DEMO_KEY.into());
-    });
-    settle(&mut rt);
-    assert_eq!(text_of(&rt, "transfer-key"), DEMO_KEY);
-    click(&mut rt, "transfer-copy");
-    assert!(matches!(sent(&mut rt).last(), Some(Cmd::Copy(k)) if k == DEMO_KEY));
-}
-
-#[test]
 fn missing_permissions_are_explained_with_a_fix() {
     let mut rt = open(scenes::home_needs_access);
     assert_eq!(text_of(&rt, "status-text"), "Needs attention");
@@ -422,19 +408,26 @@ fn hud_states_read_well() {
     assert!(hud_text(&rt).is_empty());
 }
 
-
 #[test]
 fn nothing_spills_past_the_window_edge() {
     for (name, scene) in scenes::SCENES {
-        for (w, h) in [(960.0, 700.0), (780.0, 560.0)] {
-            let mut ui = Ui::new(sayzap_core::settings::Settings::default());
-            scene(&mut ui);
-            let mut rt = Runtime::new(ui, crate::ui::view, (w, h), Env::new(false, 2.0));
-            rt.frame(0.0);
-            settle(&mut rt);
-            for e in rt.elements().into_iter().filter(|e| !e.exiting && e.opacity > 0.01 && e.rect[2] > 0.0) {
-                let right = e.rect[0] + e.rect[2];
-                assert!(right <= w + 0.5, "{name} at {w}×{h}: {:?} ({}) ends at x={right:.1} — {}", e.key, e.role, e.path);
+        for (w, h) in [(780.0, 560.0), (960.0, 700.0), (1440.0, 900.0)] {
+            for scale in [1.0, 2.0] {
+                let mut rt = rt_sized(*scene, (w, h), false, scale);
+                settle(&mut rt);
+                for e in rt.elements().into_iter().filter(|e| !e.exiting && e.opacity > 0.01 && e.rect[2] > 0.0) {
+                    let right = e.rect[0] + e.rect[2];
+                    assert!(
+                        right <= w + 0.5,
+                        "{name} at {w}×{h} @{scale}x: {:?} ({}) ends at x={right:.1} — {}",
+                        e.key,
+                        e.role,
+                        e.path
+                    );
+                    if e.key.as_deref() == Some("page-title") {
+                        assert!(e.rect[1] < 60.0, "{name} at {w}×{h} @{scale}x: page-title starts too low at y={:.1}", e.rect[1]);
+                    }
+                }
             }
         }
     }

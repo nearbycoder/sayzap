@@ -68,9 +68,10 @@ function initDemo(demo: HTMLElement) {
     target().replaceChildren(caret());
   }
 
-  function setHud(state: 'hidden' | 'listening' | 'working' | 'done', status?: string) {
+  function setHud(state: 'idle' | 'hidden' | 'listening' | 'working' | 'done', status?: string, time?: string) {
     hud.dataset.state = state;
     if (status) hudStatus.textContent = status;
+    if (time !== undefined) hudTime.textContent = time;
     if (state !== 'hidden') kick();
   }
 
@@ -190,7 +191,7 @@ function initDemo(demo: HTMLElement) {
     renderFinal();
     caption.removeAttribute('data-on');
     caption.classList.remove('is-flying');
-    setHud('hidden');
+    setHud('idle', 'Ready', '181 ms');
     setTalk(false, 'Hold to talk');
     phase = 'done';
     advanceOnPress = true;
@@ -300,14 +301,14 @@ function initDemo(demo: HTMLElement) {
       t.replaceChildren(withCaret(renderRewrite()));
     }
 
-    setHud('done', 'Typed ✓');
+    setHud('done', 'Typed ✓', '181 ms');
     announcer.textContent = `Sayzap typed: ${finalText(ex)}`;
     phase = 'done';
     advanceOnPress = true;
     setTalk(false, 'Hold to talk');
-    await wait(1100);
+    await wait(1600);
     if (id !== run) return;
-    setHud('hidden');
+    setHud('idle', 'Ready', '181 ms');
   }
 
   // ---------- Input ----------
@@ -361,7 +362,7 @@ function initDemo(demo: HTMLElement) {
       run++;
       phase = 'idle';
       advanceOnPress = false;
-      setHud('hidden');
+      setHud('idle', 'Ready', '181 ms');
       caption.removeAttribute('data-on');
       showExample(next);
     }),
@@ -438,11 +439,15 @@ function initDemo(demo: HTMLElement) {
     if (hudOn()) {
       const n = hudBars.length;
       const mid = (n - 1) / 2;
-      const working = hud.dataset.state === 'working' || hud.dataset.state === 'done';
+      const state = hud.dataset.state;
+      const working = state === 'working' || state === 'done';
+      const idle = state === 'idle';
       for (let i = 0; i < n; i++) {
         const c = 1 - Math.abs(i - mid) / mid;
         let v: number;
-        if (working && !mic.active) {
+        if (idle && !mic.active) {
+          v = 0.14 + 0.18 * c * (0.5 + 0.5 * Math.sin(now * 0.0028 + i * 0.48));
+        } else if (working && !mic.active) {
           // a travelling shimmer while it "thinks"
           v = 0.18 + 0.35 * Math.max(0, Math.sin(now * 0.012 - i * 0.55));
         } else if (mic.active) {

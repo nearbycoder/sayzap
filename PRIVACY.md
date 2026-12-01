@@ -1,15 +1,14 @@
 # Privacy: what Sayzap does with your data
 
-This is the engineering account of Sayzap's data handling, kept in sync with the code. The
-user-facing privacy policy on the website (`site/src/pages/privacy.astro`) is a **draft for legal
-review**.
+This is the engineering account of Sayzap's data handling, kept in sync with the code and with the
+[privacy page on the website](https://nearbycoder.github.io/sayzap-site/privacy/).
 
 ## In one paragraph
 
 Your voice and your words never leave your computer. Speech recognition and text cleanup run
-locally. There is no account, no telemetry, no analytics, no crash reporting and no advertising
-SDK. The app goes online only to download the models you choose (Hugging Face) and, unless you turn
-it off, to check GitHub Releases for updates. Buying happens on the website, not in the app.
+locally. There is no account, no telemetry, no analytics, no crash reporting, and no advertising
+SDK. The app goes online only to download the models you choose (from Hugging Face) and, unless
+you turn it off, to check GitHub Releases for updates.
 
 ## Microphone
 
@@ -24,10 +23,8 @@ it off, to check GitHub Releases for updates. Buying happens on the website, not
 | What | Where | Notes |
 | --- | --- | --- |
 | Settings, vocabulary, replacements, per-app styles | `settings.json` in the config folder | |
-| License | `license.json` in the config folder | The key, as entered |
-| Trial start and today's free-plan usage | `usage.json` in the config folder | Seconds dictated per day |
 | History | `history.jsonl` in the data folder | Final text, raw transcript, app name, style, language, time. Can be turned off, auto-deleted after 30/90/365 days, or cleared |
-| Models | `models/` in the data folder | Downloaded model files |
+| Models | `models/` in the data folder | Downloaded model files (SHA-256 verified) |
 | Logs | logs folder | Diagnostics: timings, model names, which app text was sent to, errors. Never audio or dictated text |
 
 Folders: macOS `~/Library/Application Support/Sayzap`, `~/Library/Logs/Sayzap`; Windows
@@ -42,10 +39,7 @@ remove everything.
 | --- | --- | --- |
 | You download a model | `huggingface.co` (pinned commit URLs) | A plain HTTPS GET; standard headers. Files are checked against SHA-256 values built into the app |
 | Update check (default on, can be turned off) | `api.github.com`, `github.com` | A GET for the release list and the signed update manifest, with a `Sayzap/<version>` user agent |
-| You click Buy, Lost your key, or a link | Your browser opens the website | Nothing from the app beyond the URL |
-
-The app never contacts the payment service. Activation is offline: the key is verified with a
-public key compiled into the app.
+| You click Website, Source, or Privacy policy | Your browser opens the URL | Nothing from the app beyond the URL |
 
 ## Permissions
 
@@ -63,9 +57,3 @@ When pasting is used (long or multi-line text, or the Paste setting), Sayzap put
 clipboard, presses paste, and then restores what you had before — unless you copied something new
 in the meantime. The temporary contents are marked as transient/excluded so clipboard managers and
 Windows clipboard history skip them.
-
-## Purchases
-
-Checkout runs on the website with Stripe (card data goes to Stripe, never to Sayzap). The license
-service stores the purchase email, the Stripe PaymentIntent id and the issued key, to email the key
-and to let you recover it. See the draft privacy policy for retention and processors.

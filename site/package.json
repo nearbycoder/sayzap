@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Marketing website for Sayzap — on-device voice dictation for Windows, macOS and Linux.",
+  "description": "Website for Sayzap — free, open-source, on-device voice dictation for Windows, macOS and Linux.",
   "engines": {
     "node": ">=22.12.0"
   },
@@ -11,9 +11,9 @@
     "dev": "astro dev --port 4321",
     "build": "astro build",
     "preview": "astro preview --port 4322",
-    "dev-api": "node scripts/dev-api.mjs",
     "lighthouse": "node scripts/lighthouse.mjs",
-    "screenshots": "node scripts/screenshots.mjs"
+    "screenshots": "node scripts/screenshots.mjs",
+    "social-preview": "node scripts/generate-social-preview.mjs"
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.7.6",

@@ -1,6 +1,6 @@
 //! Home: how to dictate, whether Sayzap is ready, a box to try it, and today's numbers.
 
-use rune::{Color, El, col, el, icon, row, text};
+use rune::{Color, El, col, el, row, text};
 use sayzap_core::history::Stats;
 use sayzap_platform::HotkeySpec;
 
@@ -16,15 +16,29 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
     let ptt = hotkey_label(&ui.settings.ptt_hotkey);
     let toggle = hotkey_label(&ui.settings.toggle_hotkey);
 
-    let hero = col()
-        .key("hero")
+    let hero_inner = col()
+        .key("hero-inner")
         .w_full()
-        .padding(24.0)
-        .gap(16.0)
-        .radius(20.0)
-        .fill(p.t.card)
-        .border(p.hair, p.t.card_border)
-        .shadow(2.0, 10.0, p.t.shadow)
+        .px(24.0)
+        .pt(20.0)
+        .pb(22.0)
+        .gap(14.0)
+        .child(
+            row().key("hero-eyebrow").gap(8.0).center_y()
+                .child(
+                    el().key("hero-dot")
+                        .size(7.0, 7.0)
+                        .radius(3.5)
+                        .fill(if s.dictating { p.pop } else { p.mint })
+                        .a11y_hidden(),
+                )
+                .child(
+                    text(if s.dictating { "LIVE DICTATION ACTIVE" } else { "HOLD TO TALK · ON-DEVICE" })
+                        .key("hero-tag")
+                        .font(MICRO_MONO)
+                        .color(if s.dictating { p.pop } else { p.muted() }),
+                ),
+        )
         .child(
             row().key("hero-line").gap(12.0).center_y().flex_wrap()
                 .child(text("Hold").key("hold-word").font(H1).color(p.t.text))
@@ -33,7 +47,7 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
         )
         .child(
             text(format!(
-                "Let go and your words land wherever your cursor is. Double-tap {ptt} to dictate hands-free, or press {toggle} to start and stop."
+                "Let go and your words land wherever your cursor is. Double-tap {ptt} for hands-free, or press {toggle} to toggle."
             ))
             .key("hero-help")
             .wrap()
@@ -41,10 +55,21 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
             .color(p.muted()),
         )
         .child(
-            row().key("hero-actions").gap(10.0).center_y()
+            row().key("hero-actions").gap(10.0).pt(2.0).center_y()
                 .child(cta(p, "start-dictation", if s.dictating { "Stop dictation" } else { "Start dictation" }, |ui: &mut Ui, _| ui.send(Cmd::ToggleDictation)))
                 .child(button(p, "change-keys", "Change keys", false, |ui: &mut Ui, _| ui.page = Page::Settings)),
         );
+
+    let hero = col()
+        .key("hero")
+        .w_full()
+        .radius(18.0)
+        .clip_rounded(18.0)
+        .fill(p.t.card)
+        .border(if s.dictating { 1.5 } else { p.hair }, if s.dictating { p.pop.alpha(0.65) } else { p.t.card_border })
+        .shadow(4.0, 18.0, if p.dark { Color::BLACK.alpha(0.35) } else { c("#6B4BF5").alpha(0.08) })
+        .child(spectrum_bar("hero-spectrum", 3.5))
+        .child(hero_inner);
 
     let mut notes: Vec<El> = Vec::new();
     if s.mic == MicState::Denied {
@@ -67,19 +92,49 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
         let name = sayzap_core::models::get(id).map(|m| m.name).unwrap_or("Model");
         let frac = if d.total > 0 { d.done as f32 / d.total as f32 } else { 0.0 };
         notes.push(
-            col().key(format!("dl-{id}")).w_full().gap(6.0)
-                .child(row().key("dl-head").justify_between()
+            col().key(format!("dl-{id}")).w_full().gap(8.0).padding(14.0).radius(14.0).fill(p.t.card).border(p.hair, p.t.card_border)
+                .child(row().key("dl-head").justify_between().center_y()
                     .child(text(format!("Downloading {name}")).key("dl-name").font(LABEL).color(p.t.text))
                     .child(text(format!("{} of {}", mb(d.done), mb(d.total))).key("dl-size").font(MONO).color(p.muted())))
                 .child(bar(p, "dl-bar", frac, p.volt)),
         );
     }
 
+    let stats = stats_row(p, &s.stats);
+
+    let last = s.last.as_ref().map(|l| {
+        col().key("last").w_full().gap(10.0).padding(16.0).radius(14.0).fill(p.t.card).border(p.hair, p.t.card_border)
+            .child(
+                row().key("last-head").gap(8.0).center_y().flex_wrap()
+                    .child(text("LAST DICTATION").key("last-title").font(MICRO_MONO).color(p.muted()))
+                    .children(l.app.as_ref().map(|a| chip(p, "last-app", a, p.volt)))
+                    .child(chip(p, "last-style", l.style.label(), style_tint(p, l.style)))
+                    .child(spacer())
+                    .child(
+                        el().key("last-ms-pill").h(22.0).px(8.0).center().radius(6.0).fill(p.surface_inset)
+                            .child(text(format!("{} ms", l.ms)).key("last-ms").font(MONO).color(p.muted())),
+                    ),
+            )
+            .child(text(l.text.clone()).key("last-text").wrap().max_lines(4).font(BODY).color(p.t.text))
+            .child(
+                row().key("last-actions").gap(10.0).center_y()
+                    .child(button(p, "last-copy", "Copy", false, {
+                        let t = l.text.clone();
+                        move |ui: &mut Ui, _| ui.send(Cmd::Copy(t.clone()))
+                    }))
+                    .children((!l.inserted).then(|| text("Left on the clipboard — paste with ⌘V / Ctrl+V").key("last-clip").font(SMALL).color(p.tangerine))),
+            )
+    });
+
     let try_box = col()
         .key("try")
         .w_full()
         .gap(8.0)
-        .child(text("Try it here").key("try-title").role("heading").level(2).font(H2).color(p.t.text))
+        .child(
+            row().key("try-head").justify_between().center_y()
+                .child(text("Try it here").key("try-title").role("heading").level(2).font(H2).color(p.t.text))
+                .child(text("Practice sandbox").key("try-sub").font(MICRO_MONO).color(p.muted())),
+        )
         .child(
             rune_kit::TextArea::new(&ui.try_edit)
                 .label("Practice area")
@@ -88,32 +143,13 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
                 .build(&p.k)
                 .key("try-area")
                 .w_full()
-                .min_h(96.0),
+                .min_h(88.0),
         );
-
-    let stats = stats_row(p, &s.stats);
-
-    let last = s.last.as_ref().map(|l| {
-        col().key("last").w_full().gap(8.0).padding(16.0).radius(14.0).fill(p.t.card).border(p.hair, p.t.card_border)
-            .child(row().key("last-head").gap(8.0).center_y()
-                .child(text("Last dictation").key("last-title").font(LABEL).color(p.muted()))
-                .children(l.app.as_ref().map(|a| chip(p, "last-app", a, p.volt)))
-                .child(chip(p, "last-style", l.style.label(), p.pop))
-                .child(spacer())
-                .child(text(format!("{} ms", l.ms)).key("last-ms").font(MONO).color(p.muted())))
-            .child(text(l.text.clone()).key("last-text").wrap().max_lines(4).font(BODY).color(p.t.text))
-            .child(row().key("last-actions").gap(8.0)
-                .child(button(p, "last-copy", "Copy", false, {
-                    let t = l.text.clone();
-                    move |ui: &mut Ui, _| ui.send(Cmd::Copy(t.clone()))
-                }))
-                .children((!l.inserted).then(|| text("Left on the clipboard — paste with ⌘V / Ctrl+V").key("last-clip").font(SMALL).color(p.tangerine))))
-    });
 
     let body = col()
         .key("home")
         .w_full()
-        .gap(18.0)
+        .gap(16.0)
         .child(hero)
         .children(notes)
         .child(stats)
@@ -124,19 +160,23 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
 
 fn stats_row(p: &Paint, s: &Stats) -> El {
     let tile = |key: &'static str, value: String, label: &'static str, tint: Color| {
-        col().key(key).grow(1.0).min_w(0.0).gap(4.0).padding(16.0).radius(14.0).fill(p.t.card).border(p.hair, p.t.card_border)
-            .role("group").label(format!("{label}: {value}"))
-            .child(text(value).key("stat-value").font(STAT).color(tint).a11y_hidden())
+        col().key(key)
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(6.0)
+            .padding(14.0)
+            .radius(14.0)
+            .fill(p.t.card)
+            .border(p.hair, p.t.card_border)
+            .role("group")
+            .label(format!("{label}: {value}"))
+            .child(el().key("stat-bar").w(24.0).h(3.0).radius(1.5).fill(tint).a11y_hidden())
+            .child(text(value).key("stat-value").font(STAT).color(p.t.text).a11y_hidden())
             .child(text(label).key("stat-label").font(SMALL).color(p.muted()).a11y_hidden())
     };
-    row().key("stats").w_full().gap(12.0)
+    row().key("stats").w_full().gap(10.0)
         .child(tile("stat-today", thousands(s.words_today), "words today", p.volt))
         .child(tile("stat-total", thousands(s.total_words), "words all time", p.pop))
         .child(tile("stat-saved", minutes(s.minutes_saved()), "saved vs. typing", p.mint))
-        .child(tile("stat-count", thousands(s.dictations), "dictations", if p.dark { p.zap } else { Color::BLACK.mix(p.zap, 0.55) }))
-}
-
-#[allow(dead_code)]
-fn mic_icon(p: &Paint) -> El {
-    el().size(16.0, 16.0).child(icon(&I_MIC, 16.0).color(p.muted()))
+        .child(tile("stat-count", thousands(s.dictations), "dictations", p.zap_ink()))
 }

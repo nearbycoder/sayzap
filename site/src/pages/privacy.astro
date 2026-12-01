@@ -1,151 +1,174 @@
 ---
-import Legal from '../layouts/Legal.astro';
-import { SITE, SUPPORT } from '../config';
-
-const placeholders = [
-  '[Company legal name]',
-  '[Registered address]',
-  '[Effective date]',
-  '[Email provider]',
-  '[License service host]',
-  '[Retention period]',
-  '[Minimum age]',
-  '[Transfer safeguards]',
-  `${SITE.supportEmail} (placeholder address)`,
-];
+import Base from '../layouts/Base.astro';
+import { LINKS } from '../config';
+import { url } from '../lib/url';
 ---
 
-<Legal
-  title="Privacy policy"
-  kicker="Legal"
-  description="How Sayzap and this website handle your data: on-device dictation, no account, no telemetry, and the minimum needed to deliver your license."
-  {placeholders}
+<Base
+  title="Privacy"
+  description="How Sayzap and this website protect your privacy: 100% on-device dictation, zero accounts, zero telemetry, zero cookies, and only two inspectable network requests."
 >
-  <p>
-    Sayzap is made by <span class="placeholder">[Company legal name]</span>, <span class="placeholder">[Registered address]</span>
-    (“we”, “us”). This policy covers the Sayzap desktop app, this website, and the service that delivers license keys.
-    Contact: <a href={SUPPORT.href}>{SUPPORT.label}</a>.
-  </p>
+  <article class="priv">
+    <div class="wrap wrap--narrow">
+      <header class="priv__head">
+        <p class="eyebrow">Privacy</p>
+        <h1 class="priv__title">Nothing leaves <span class="grad-text">your machine.</span></h1>
+        <p class="lede">
+          Sayzap is a free, MIT-licensed desktop app with no backend server, no accounts and no telemetry. Because all
+          code is public on <a href={LINKS.repo} rel="noopener">GitHub</a>, you can verify every claim below directly.
+        </p>
+      </header>
 
-  <h2>The short version</h2>
-  <ul>
-    <li><strong>The app has no account, no telemetry and no analytics.</strong> Your audio and text never leave your computer.</li>
-    <li>
-      <strong>The app makes only two kinds of network request:</strong> model downloads from Hugging Face, and an optional
-      update check against GitHub Releases that you can switch off.
-    </li>
-    <li><strong>This website sets no cookies and runs no analytics.</strong> It loads Stripe.js only on the checkout page.</li>
-    <li>
-      <strong>When you buy,</strong> we keep your email address, a license ID and the Stripe payment ID — so we can
-      deliver your key and help you recover it. Stripe processes the payment; we never see your card details.
-    </li>
-  </ul>
+      <div class="priv__summary card">
+        <h2 class="label">The short version</h2>
+        <ul>
+          <li><strong>No account, no sign-in, no tracking.</strong> Sayzap has no analytics, crash beacons or unique identifiers.</li>
+          <li><strong>Voice and text stay local.</strong> Whisper speech-to-text and Qwen3.5 cleanup run entirely on your computer.</li>
+          <li>
+            <strong>Only two outbound requests exist in the app:</strong> downloading models from
+            <code>huggingface.co</code> on demand, and an optional signed update check against
+            <code>api.github.com</code> that you can switch off.
+          </li>
+          <li><strong>This website sets zero cookies and runs zero analytics or third-party scripts.</strong></li>
+        </ul>
+      </div>
 
-  <h2>1. The Sayzap app</h2>
-  <h3>Dictation happens on your device</h3>
-  <p>
-    Speech-to-text (OpenAI Whisper models running locally via whisper.cpp) and text cleanup (a small local language model)
-    run entirely on your computer. Your audio and the resulting text are not sent to us or to anyone else.
-  </p>
-  <h3>History</h3>
-  <p>
-    Sayzap can keep a searchable history of your dictations. It is stored only on your computer, we can’t access it, and
-    you can turn it off or have it cleared automatically.
-  </p>
-  <h3>Network requests</h3>
-  <p>Sayzap contacts the internet in exactly two situations:</p>
-  <ul>
-    <li>
-      <strong>Model downloads (Hugging Face).</strong> On first run, and whenever you choose a different model, Sayzap
-      downloads model files from Hugging Face and verifies their checksums. Like any web server, Hugging Face receives
-      standard request information such as your IP address and the file requested, and handles it under its own privacy
-      policy.
-    </li>
-    <li>
-      <strong>Update check (GitHub Releases) — optional.</strong> Sayzap can check GitHub Releases for a newer version.
-      GitHub receives standard request information such as your IP address. You can switch this off in the app.
-    </li>
-  </ul>
-  <p>There is no telemetry, no crash or usage reporting, no analytics and no advertising identifier.</p>
-  <h3>License activation</h3>
-  <p>
-    Activation is offline: your license key is verified on your computer, and activating sends nothing anywhere. Note that
-    your key contains the email address you bought with (that’s part of how it can be verified offline), so anyone you
-    share your key with can see that address.
-  </p>
+      <div class="prose">
+        <h2>1. The Sayzap desktop app</h2>
 
-  <h2>2. This website</h2>
-  <ul>
-    <li><strong>No cookies, no analytics, no tracking.</strong> Fonts are self-hosted; there are no third-party embeds.</li>
-    <li>
-      <strong>Hosting.</strong> The site is hosted on GitHub Pages. GitHub may log technical information such as IP
-      addresses for security and operations, as described in GitHub’s privacy statement.
-    </li>
-    <li>
-      <strong>Your browser’s storage.</strong> If you pick a light or dark theme, that choice is saved in your browser’s
-      local storage. After checkout, the payment reference is kept in session storage for that tab so a refresh still
-      shows your key. Neither is sent to us.
-    </li>
-    <li>
-      <strong>Checkout.</strong> The checkout page — and only that page — loads Stripe.js from js.stripe.com to show the
-      secure payment form. Stripe may use cookies and collect device and usage information there for fraud prevention and
-      to operate the payment form, as described in Stripe’s privacy and cookie policies.
-    </li>
-    <li>
-      <strong>“Use my mic” in the demo.</strong> If you turn it on, your browser analyses your microphone’s volume levels
-      locally to animate the waveform. Nothing is recorded, stored or sent anywhere, and no speech recognition happens.
-    </li>
-  </ul>
+        <h3>Local speech recognition &amp; cleanup</h3>
+        <p>
+          Audio from your microphone is buffered in memory, transcribed locally with OpenAI Whisper via
+          <code>whisper.cpp</code>, and optionally polished locally with a Qwen3.5 model via <code>llama.cpp</code>.
+          Audio is never written to disk by default and never transmitted over the network.
+        </p>
 
-  <h2>3. Purchases and license keys</h2>
-  <h3>What we keep</h3>
-  <ul>
-    <li>The email address you enter at checkout.</li>
-    <li>A random license ID and the license key issued for your purchase.</li>
-    <li>The Stripe payment ID, when the purchase happened, and whether it was refunded.</li>
-  </ul>
-  <p>
-    Your card or other payment details are entered into Stripe’s form and go directly to Stripe. We never see or store
-    them.
-  </p>
-  <h3>Why</h3>
-  <p>
-    To issue and email your license key, to let you recover it later, to handle refunds and support, and to meet legal
-    and tax obligations. Where the GDPR or similar laws apply, our legal bases are performing our contract with you, our
-    legitimate interest in preventing fraud and providing support, and compliance with legal obligations.
-  </p>
-  <h3>Who processes it</h3>
-  <ul>
-    <li><strong>Stripe</strong> processes payments under Stripe’s own privacy policy.</li>
-    <li><strong><span class="placeholder">[Email provider]</span></strong> delivers the emails containing your key.</li>
-    <li>
-      <strong><span class="placeholder">[License service host]</span></strong> hosts the small service that issues and
-      stores license records.
-    </li>
-  </ul>
-  <p>We don’t sell or rent personal data, and we don’t share it with anyone else unless the law requires it.</p>
-  <h3>How long</h3>
-  <p>
-    We keep purchase records for <span class="placeholder">[Retention period]</span> so we can help you recover your key,
-    and longer where tax or accounting law requires.
-  </p>
+        <h3>Local storage &amp; history</h3>
+        <p>
+          Your settings (<code>settings.json</code>), downloaded models, and optional searchable dictation history
+          (<code>history.jsonl</code>) live only in your operating system’s standard user data folders. You can disable
+          history, set automatic retention (30 days, 90 days, 1 year, or forever), or clear it in one click.
+        </p>
 
-  <h2>4. Your rights</h2>
-  <p>
-    Depending on where you live, you may have the right to access, correct, delete or export your personal data, or to
-    object to how we use it. {SITE.supportEmailLive ? 'Email' : 'Contact us via'} <a href={SUPPORT.href}>{SUPPORT.label}</a> from your purchase
-    address. If we delete your purchase record, we can no longer recover your key for you — but the key itself keeps
-    working, because it’s verified offline. You can also complain to your local data protection authority.
-  </p>
+        <h3>Diagnostic logs</h3>
+        <p>
+          Sayzap writes a local rotating log file (<code>sayzap.log</code>, capped at 2 MB) recording timings and errors
+          only. Dictated text and audio are never written to logs, and logs are never uploaded automatically.
+        </p>
 
-  <h2>5. Children</h2>
-  <p>Sayzap isn’t directed at children under <span class="placeholder">[Minimum age]</span>, and we don’t knowingly sell to them.</p>
+        <h3>Every network request the app can make</h3>
+        <ul>
+          <li>
+            <strong>Model downloads — <code>https://huggingface.co/...</code></strong><br />
+            Triggered only during first-run setup or when you click Download on a model in Sayzap. Every model URL is
+            pinned to an immutable repository revision and verified against a hardcoded SHA-256 checksum before use.
+            Hugging Face receives standard HTTP request metadata (such as your IP address) under its own privacy policy.
+          </li>
+          <li>
+            <strong>Update check (optional) — <code>https://api.github.com/repos/nearbycoder/sayzap/releases?per_page=10</code></strong><br />
+            When enabled in Settings, Sayzap checks GitHub Releases for a newer version, fetches
+            <code>update-manifest.json</code> and <code>update-manifest.json.sig</code>, and verifies the Ed25519
+            signature with an embedded public key before offering an update. Turn off <strong>Check for updates</strong>
+            in Settings to keep Sayzap completely offline after model downloads.
+          </li>
+        </ul>
 
-  <h2>6. International transfers</h2>
-  <p>
-    Our service providers may process data in other countries. <span class="placeholder">[Transfer safeguards]</span>
-  </p>
+        <h2>2. This website</h2>
+        <ul>
+          <li><strong>No cookies, no analytics, no ad pixels, no third-party scripts.</strong> Fonts are self-hosted.</li>
+          <li>
+            <strong>Hosting.</strong> This static site is served by GitHub Pages. GitHub may process standard server
+            connection logs (such as IP addresses) to operate and secure the service under GitHub’s privacy statement.
+          </li>
+          <li>
+            <strong>Theme preference.</strong> Clicking the light/dark toggle saves <code>light</code> or
+            <code>dark</code> in your browser’s <code>localStorage</code> (key <code>sayzap-theme</code>). It never
+            leaves your browser.
+          </li>
+          <li>
+            <strong>Optional “Use my mic” switch in the home-page demo.</strong> If you turn it on, your browser uses
+            the Web Audio API locally to measure volume levels and animate the demo waveform. No audio is recorded,
+            stored, transcribed or sent anywhere, and microphone access is released immediately when you switch it off
+            or leave the tab.
+          </li>
+        </ul>
 
-  <h2>7. Changes</h2>
-  <p>If this policy changes, we’ll update it here and change the effective date at the top.</p>
-</Legal>
+        <h2>3. Questions or security reports</h2>
+        <p>
+          Open a public question on <a href={LINKS.issues} rel="noopener">GitHub Issues</a>, or report a security
+          concern privately following <a href={LINKS.security} rel="noopener">SECURITY.md</a>.
+        </p>
+      </div>
+
+      <nav class="priv__nav" aria-label="Related links">
+        <a href={url('download/')}>Download Sayzap</a>
+        <a href={LINKS.repo} rel="noopener">Audit the source on GitHub</a>
+        <a href={LINKS.license} rel="noopener">MIT License</a>
+      </nav>
+    </div>
+  </article>
+</Base>
+
+<style>
+  .priv {
+    padding-block: clamp(32px, 6vw, 72px) var(--section-y);
+  }
+  .priv__head {
+    display: grid;
+    gap: 16px;
+    margin-bottom: 36px;
+  }
+  .priv__title {
+    font-size: clamp(2.5rem, 1.5rem + 4vw, 4.6rem);
+    line-height: 0.94;
+    letter-spacing: -0.045em;
+  }
+  .priv__summary {
+    display: grid;
+    gap: 14px;
+    margin-bottom: 40px;
+    border-color: var(--ink);
+  }
+  .priv__summary h2 {
+    color: var(--volt-ink);
+  }
+  .priv__summary ul {
+    display: grid;
+    gap: 10px;
+    padding-left: 1.25em;
+    color: var(--text-2);
+  }
+  .priv__summary strong {
+    color: var(--text);
+  }
+  .priv__summary li::marker {
+    color: var(--mint-ink);
+  }
+  .priv :global(.prose p),
+  .priv :global(.prose li) {
+    color: var(--text-2);
+  }
+  .priv :global(.prose strong) {
+    color: var(--text);
+  }
+  .priv__nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 56px;
+    padding-top: 24px;
+    border-top: 2px dashed var(--line-mid);
+  }
+  .priv__nav a {
+    padding: 8px 16px;
+    border-radius: 999px;
+    border: 1.5px solid var(--line-mid);
+    color: var(--text);
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .priv__nav a:hover {
+    border-color: var(--text);
+    color: var(--volt-ink);
+  }
+</style>

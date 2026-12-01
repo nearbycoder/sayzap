@@ -1,29 +1,29 @@
 ---
 import SectionHead from '../SectionHead.astro';
 import { url } from '../../lib/url';
-import { SITE } from '../../config';
+import { LINKS } from '../../config';
 
 const oses = [
-  {
-    id: 'windows',
-    name: 'Windows',
-    big: 'Win',
-    tint: 'var(--zap)',
-    specs: ['Windows 10 & 11 · x64', 'Installer or portable .zip', 'GPU: Vulkan · CPU fallback'],
-  },
   {
     id: 'macos',
     name: 'macOS',
     big: 'Mac',
     tint: 'var(--pop)',
-    specs: ['macOS 13 or later', 'Apple silicon & Intel', 'GPU: Metal'],
+    specs: ['macOS 13 or later', 'Universal: Apple silicon & Intel', 'GPU: Metal · ~181 ms decode'],
+  },
+  {
+    id: 'windows',
+    name: 'Windows',
+    big: 'Win',
+    tint: 'var(--zap)',
+    specs: ['Windows 10 & 11 · x64', 'Installer (.exe) or portable .zip', 'GPU: Vulkan · CPU fallback'],
   },
   {
     id: 'linux',
     name: 'Linux',
     big: 'Linux',
     tint: 'var(--mint)',
-    specs: ['x64 · X11 & Wayland', 'AppImage or .deb', 'GPU: Vulkan · CPU fallback'],
+    specs: ['x64 · X11 & Wayland portals', 'AppImage or Debian/Ubuntu .deb', 'GPU: Vulkan · CPU fallback'],
   },
 ];
 ---
@@ -31,12 +31,12 @@ const oses = [
 <section class="section xplat" aria-labelledby="xplat-title" id="platforms">
   <div class="wrap">
     <SectionHead id="xplat-title" index="06" kicker="Cross-platform">
-      <Fragment slot="title">Windows. macOS. Linux.<br /><span class="grad-text">One license.</span></Fragment>
-      Same app, same HUD, same on-device models on all three. Your license covers up to {SITE.seats} of your own
-      computers — in any mix you like.
+      <Fragment slot="title">macOS. Windows. Linux.<br /><span class="grad-text">Free on all three.</span></Fragment>
+      Same native Rust + Rune app, same floating HUD, same on-device models on every computer you own — no seat limits,
+      no account, MIT licensed.
     </SectionHead>
 
-    <ul class="oses" role="list">
+    <ul class="oses" role="list" data-reveal>
       {
         oses.map((os) => (
           <li class="os" style={`--tint:${os.tint}`}>
@@ -54,16 +54,16 @@ const oses = [
       }
     </ul>
 
-    <div class="seats">
+    <div class="seats" data-reveal>
       <div class="seats__machines" aria-hidden="true">
         <span class="machine"><span class="machine__screen">Mac</span><span class="machine__base"></span></span>
         <span class="machine machine--2"><span class="machine__screen">Win</span><span class="machine__base"></span></span>
         <span class="machine machine--3"><span class="machine__screen">Linux</span><span class="machine__base"></span></span>
       </div>
       <p class="seats__text">
-        <strong>Work laptop, gaming PC, Linux box?</strong> One personal license, {SITE.seats} machines, any OS mix. All
-        1.x updates included.
-        <a href={url('download/')}>See downloads &amp; system requirements</a>.
+        <strong>Work laptop, desktop PC, Linux box?</strong> Put Sayzap on every machine you use — or compile it
+        yourself from the <a href={LINKS.building} rel="noopener">build guide</a>.
+        <a href={url('download/')}>See downloads, checksums &amp; first-launch help</a>.
       </p>
     </div>
   </div>

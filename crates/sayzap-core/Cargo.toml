@@ -1,6 +1,6 @@
 [package]
 name = "sayzap-core"
-description = "Sayzap's platform-independent logic: settings, models, cleanup, history, licensing, updates"
+description = "Sayzap's platform-independent logic: settings, models, cleanup, history, updates"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,7 +12,6 @@ default = ["net"]
 net = ["dep:ureq"]
 
 [dependencies]
-sayzap-license.workspace = true
 sayzap-proto.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -20,17 +20,17 @@ VIAddVersionKey "ProductName" "Sayzap"
 VIAddVersionKey "FileDescription" "Sayzap installer"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileVersion" "${VERSION}"
-VIAddVersionKey "LegalCopyright" "(c) 2026 Sayzap"
+VIAddVersionKey "LegalCopyright" "(c) 2026 nearbycoder and contributors (MIT)"
 
 !define MUI_ICON "${ROOT}\assets\icons\sayzap.ico"
 !define MUI_UNICON "${ROOT}\assets\icons\sayzap.ico"
 !define MUI_WELCOMEPAGE_TITLE "Install Sayzap"
-!define MUI_WELCOMEPAGE_TEXT "Hold a key, say it, and it's typed - in any app, on this PC, with nothing sent anywhere.$\r$\n$\r$\nSayzap installs just for you and doesn't need administrator rights."
+!define MUI_WELCOMEPAGE_TEXT "Hold a key, say it, and it's typed - in any app, on this PC, with nothing sent anywhere.$\r$\n$\r$\nSayzap is free and open source (MIT). It installs just for you and doesn't need administrator rights."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APPEXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "Open Sayzap"
 
 !insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_LICENSE "${ROOT}\packaging\EULA.txt"
+!insertmacro MUI_PAGE_LICENSE "${ROOT}\LICENSE"
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -49,11 +49,8 @@ Section "Sayzap" SecMain
 
   CreateShortcut "$SMPROGRAMS\Sayzap.lnk" "$INSTDIR\${APPEXE}" "" "$INSTDIR\${APPEXE}" 0
 
-  ; sayzap:// activation links from the purchase receipt.
-  WriteRegStr HKCU "Software\Classes\sayzap" "" "URL:Sayzap"
-  WriteRegStr HKCU "Software\Classes\sayzap" "URL Protocol" ""
-  WriteRegStr HKCU "Software\Classes\sayzap\DefaultIcon" "" "$INSTDIR\${APPEXE},0"
-  WriteRegStr HKCU "Software\Classes\sayzap\shell\open\command" "" '"$INSTDIR\${APPEXE}" "%1"'
+  ; Remove any legacy beta sayzap:// protocol handler on upgrade.
+  DeleteRegKey HKCU "Software\Classes\sayzap"
 
   ; Apps & features
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayName" "Sayzap"

@@ -1,0 +1,82 @@
+name: Bug report
+description: Report a crash, incorrect transcription/insertion, hotkey problem, or UI glitch in Sayzap
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Before submitting, check [docs/TROUBLESHOOTING.md](https://github.com/nearbycoder/sayzap/blob/main/docs/TROUBLESHOOTING.md) for common fixes (unsigned-app prompts, macOS permissions, Linux Wayland portals).
+        **Privacy note:** `sayzap.log` never contains dictated text or audio, but please double-check screenshots before uploading.
+
+  - type: input
+    id: app-version
+    attributes:
+      label: Sayzap version
+      description: Found in Sayzap → About (or the installer filename).
+      placeholder: "e.g. 1.0.0 (from Sayzap-macOS-universal.dmg)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS (Apple silicon)
+        - macOS (Intel)
+        - Windows 11 (x64)
+        - Windows 10 (x64)
+        - Linux (X11)
+        - Linux (Wayland)
+    validations:
+      required: true
+
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version, desktop environment, and GPU
+      description: Include exact OS version, Linux distro/desktop (e.g. Ubuntu 24.04 GNOME Wayland), CPU/RAM, and GPU (Metal / Vulkan / CPU).
+      placeholder: "e.g. macOS 15.3 (M2, 16 GB) / Windows 11 24H2 (RTX 3060) / Fedora 41 KDE Plasma 6 (Wayland)"
+    validations:
+      required: true
+
+  - type: input
+    id: models
+    attributes:
+      label: Selected speech & cleanup models
+      placeholder: "e.g. Whisper Large v3 Turbo + Qwen3.5 2B (or AI cleanup off)"
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Clear, numbered steps so we can reproduce the problem.
+      placeholder: |
+        1. Open Sayzap and focus <app name>
+        2. Hold Right Option / Right Ctrl and speak "..."
+        3. Release the key
+        4. Observe...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. actual behavior
+      description: What did you expect to happen, and what happened instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (`sayzap.log`)
+      description: Open Sayzap → About → Show logs (or check ~/Library/Logs/Sayzap, %LOCALAPPDATA%\Sayzap\logs, or ~/.local/state/sayzap). Paste the relevant lines.
+      render: text
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or screen recording
+      description: Drag and drop screenshots of the issue if applicable (avoid personal info).

@@ -1,7 +1,6 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/sayzap-license",
     "crates/sayzap-core",
     "crates/sayzap-proto",
     "crates/sayzap-platform",
@@ -13,7 +12,6 @@ members = [
     "tools/icongen",
 ]
 default-members = [
-    "crates/sayzap-license",
     "crates/sayzap-core",
     "crates/sayzap-proto",
     "crates/sayzap-platform",
@@ -22,15 +20,14 @@ default-members = [
 ]
 
 [workspace.package]
-version = "1.0.0-beta.1"
+version = "1.0.0"
 edition = "2024"
-license = "LicenseRef-Sayzap-EULA"
+license = "MIT"
 publish = false
 rust-version = "1.99"
 repository = "https://github.com/nearbycoder/sayzap"
 
 [workspace.dependencies]
-sayzap-license = { path = "crates/sayzap-license" }
 sayzap-core = { path = "crates/sayzap-core" }
 sayzap-proto = { path = "crates/sayzap-proto" }
 sayzap-platform = { path = "crates/sayzap-platform" }

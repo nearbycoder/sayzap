@@ -36,7 +36,7 @@ stage_payload() {
   python3 scripts/release/rust-licenses.py --target x86_64-unknown-linux-gnu --out "$d/licenses/RUST_CRATES.md"
   cp crates/sayzap-whisper-sys/vendor/whisper.cpp/LICENSE "$d/licenses/whisper.cpp-LICENSE.txt"
   cp crates/sayzap/assets/fonts/OFL-*.txt "$d/licenses/"
-  cp packaging/EULA.txt "$d/licenses/" 2>/dev/null || true
+  cp LICENSE "$d/licenses/LICENSE.txt"
   strip --strip-unneeded "$d/sayzap" "$d/sayzap-engine" 2>/dev/null || true
 }
 
@@ -72,12 +72,12 @@ Architecture: amd64
 Installed-Size: $INSTALLED
 Depends: libc6 (>= 2.35), libgcc-s1, libstdc++6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libasound2 | libasound2t64, libx11-6, libxcursor1, libxi6, libxrandr2
 Recommends: libvulkan1, mesa-vulkan-drivers, xdg-desktop-portal
-Maintainer: Sayzap <nearbycoder@users.noreply.github.com>
+Maintainer: nearbycoder <10525357+nearbycoder@users.noreply.github.com>
 Homepage: https://nearbycoder.github.io/sayzap-site/
 Description: On-device voice dictation for any app
  Hold a key, speak, and clean punctuated text appears in whatever app has
  focus. Speech recognition and cleanup run locally; nothing leaves your
- computer. 14-day free trial, then 5 free minutes a day or a one-time license.
+ computer. Free and open source (MIT).
 EOF
 cat > "$DEB/DEBIAN/postinst" <<'EOF'
 #!/bin/sh

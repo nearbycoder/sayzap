@@ -128,7 +128,7 @@ const bars = Array.from({ length: HUD_BARS }, (_, i) => waveColor(i / (HUD_BARS 
 
     <div class="caption" data-caption><span data-caption-text></span></div>
 
-    <div class="hud" data-hud data-state="hidden">
+    <div class="hud" data-hud data-state="idle">
       <span class="hud__badge">
         <svg viewBox="0 0 24 24" width="14" height="14"
           ><path d="M14.2 1.8 6.4 13.4h5l-2.4 8.8 8.6-12.4h-5.2Z" fill="#FFD23F"></path></svg
@@ -137,8 +137,8 @@ const bars = Array.from({ length: HUD_BARS }, (_, i) => waveColor(i / (HUD_BARS 
       <span class="hud__bars" data-hud-bars>
         {bars.map((c) => <i style={`background:${c}`} />)}
       </span>
-      <span class="hud__status" data-hud-status>Listening</span>
-      <span class="hud__time" data-hud-time>0:00</span>
+      <span class="hud__status" data-hud-status>Ready</span>
+      <span class="hud__time" data-hud-time>181 ms</span>
     </div>
 
     <div class="zapfx" data-zapfx>
@@ -732,6 +732,19 @@ const bars = Array.from({ length: HUD_BARS }, (_, i) => waveColor(i / (HUD_BARS 
     transform: translate(-50%, 0) scale(1);
     opacity: 1;
   }
+  .hud[data-state='idle'] {
+    opacity: 0.92;
+    transform: translate(-50%, 0) scale(0.95);
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.14),
+      0 14px 30px -12px rgb(15 14 20 / 0.55);
+  }
+  .hud[data-state='idle'] .hud__status {
+    color: rgb(251 248 243 / 0.8);
+  }
+  .hud[data-state='idle'] .hud__time {
+    color: var(--mint);
+  }
   .hud__badge {
     display: grid;
     place-items: center;
@@ -781,6 +794,7 @@ const bars = Array.from({ length: HUD_BARS }, (_, i) => waveColor(i / (HUD_BARS 
     font-size: 0.6875rem;
     color: rgb(251 248 243 / 0.65);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
   /* ---- Zap flash ---- */

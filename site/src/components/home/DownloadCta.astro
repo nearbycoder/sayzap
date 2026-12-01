@@ -1,21 +1,23 @@
 ---
 import { url } from '../../lib/url';
-import { PRICE, RELEASE } from '../../config';
+import { LINKS, RELEASE } from '../../config';
 ---
 
 <section class="cta" aria-labelledby="cta-title">
   <div class="wrap cta__inner">
-    <p class="sticker cta__sticker">Free {RELEASE.prerelease ? 'beta' : 'download'} · v{RELEASE.version}</p>
-    <h2 id="cta-title" class="cta__title">Hold a key.<br />Say it. <span class="cta__zap">Zap.</span></h2>
-    <p class="cta__lede">Try every feature free for 14 days on Windows, macOS or Linux. No account needed.</p>
+    <p class="sticker cta__sticker">Free &amp; open source · MIT · v{RELEASE.version}</p>
+    <h2 id="cta-title" class="cta__title">Free. Open source.<br /><span class="cta__zap">No account.</span></h2>
+    <p class="cta__lede">
+      Hold a key, say it, zap — unlimited on-device dictation on macOS, Windows and Linux. Download in seconds or inspect
+      every line on GitHub.
+    </p>
     <div class="cta__oses">
       <a class="btn btn--lg cta__os" href={url('download/#macos')}>macOS</a>
       <a class="btn btn--lg cta__os" href={url('download/#windows')}>Windows</a>
       <a class="btn btn--lg cta__os" href={url('download/#linux')}>Linux</a>
     </div>
-    <p class="cta__buy">
-      Ready to keep it? <a href={url('buy/')}>Buy once for {PRICE.launchLabel}</a>
-      <s class="cta__was"><span class="sr-only">regular price </span>{PRICE.regularLabel}</s>
+    <p class="cta__source">
+      Want to inspect or build it yourself? <a href={LINKS.repo} rel="noopener">View source on GitHub →</a>
     </p>
   </div>
 </section>
@@ -40,11 +42,11 @@ import { PRICE, RELEASE } from '../../config';
     gap: 22px;
   }
   .cta__sticker {
-    transform: rotate(-4deg);
+    transform: rotate(-3deg);
   }
   .cta__title {
-    font-size: clamp(3rem, 1.4rem + 7vw, 7rem);
-    line-height: 0.88;
+    font-size: clamp(2.8rem, 1.4rem + 6.5vw, 6.6rem);
+    line-height: 0.9;
     letter-spacing: -0.055em;
     color: #fff;
     text-shadow: 4px 4px 0 var(--ink);
@@ -54,7 +56,7 @@ import { PRICE, RELEASE } from '../../config';
   }
   .cta__lede {
     font-size: var(--fs-lede);
-    max-width: 36rem;
+    max-width: 38rem;
     color: #fff;
   }
   .cta__oses {
@@ -74,18 +76,13 @@ import { PRICE, RELEASE } from '../../config';
     --btn-bg: var(--zap);
     box-shadow: 5px 5px 0 var(--ink);
   }
-  .cta__buy {
+  .cta__source {
     font-weight: 600;
   }
-  .cta__buy a {
+  .cta__source a {
     color: #fff;
     font-weight: 800;
     text-decoration-color: var(--zap);
     text-decoration-thickness: 3px;
-  }
-  .cta__was {
-    margin-left: 6px;
-    opacity: 0.9;
-    text-decoration-color: var(--zap);
   }
 </style>

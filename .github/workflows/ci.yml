@@ -1,47 +1,54 @@
 name: CI
 
-# Private repo: Actions minutes are limited (macOS runners cost 10×, Windows 2×), so:
-# - every push/PR: quick Linux checks of the core crates (no GPU toolchains, no UI)
-# - main and tags: full Linux + Windows builds, tests, packages and smoke tests
-# - tags and manual runs: macOS too (day-to-day macOS builds happen locally)
+# Public repo on standard free GitHub-hosted runners:
+# - Every push and pull request runs the full build, test, packaging, and smoke-test suite
+#   on Linux, Windows, and macOS, plus Markdown link checking and license auditing.
+# - Pushing a version tag (v*) automatically publishes a normal GitHub Release on this repo
+#   with all five installers, SHA256SUMS.txt, and the signed update manifest.
+# - Security: never uses pull_request_target; secrets are only accessed on trusted push/tag runs.
 on:
   push:
     branches: ["**"]
     tags: ["v*"]
-    paths-ignore: ["site/**", "service/**", "**/*.md", "docs/**"]
+    paths-ignore: ["site/**"]
   pull_request:
-    paths-ignore: ["site/**", "service/**", "**/*.md", "docs/**"]
+    paths-ignore: ["site/**"]
   workflow_dispatch:
     inputs:
       platforms:
-        description: "Which full builds to run (e.g. only the one that failed, or macOS once per release)"
+        description: "Which platform builds to run"
         type: choice
-        options: [all, linux, windows, macos, linux+windows]
+        options: [all, linux, windows, macos]
         default: all
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
-  RUST_VERSION: "1.99.1"
   WHISPER_BASE_URL: https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin
   WHISPER_BASE_SHA256: 422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898
 
 jobs:
-  quick:
-    name: Core tests (Linux)
+  docs:
+    name: Docs links & dependency licenses
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v5
-      - run: rustup toolchain install $RUST_VERSION --profile minimal && rustup default $RUST_VERSION
+      - name: Check Markdown links and image paths
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: --no-progress --include-fragments --exclude-path 'crates/sayzap-whisper-sys/vendor' --exclude-path 'site/node_modules' --exclude 'https://github.com/nearbycoder/sayzap/releases/latest/download/' --exclude 'https://github.com/nearbycoder/sayzap/releases/tag/' '**/*.md'
+          fail: true
       - uses: Swatinem/rust-cache@v2
         with:
           key: quick
-      - run: cargo test -p sayzap-license -p sayzap-core -p sayzap-proto
-      - name: Dependency licenses allow commercial redistribution (all platforms)
+      - name: Dependency licenses allow free public redistribution (all platforms)
         run: |
           for t in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-apple-darwin x86_64-apple-darwin; do
             python3 scripts/release/rust-licenses.py --target $t --out /dev/null
@@ -49,8 +56,7 @@ jobs:
 
   linux:
     name: Linux build, test, package
-    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || (github.event_name == 'workflow_dispatch' && (inputs.platforms == 'all' || contains(inputs.platforms, 'linux')))
-    needs: quick
+    if: github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || inputs.platforms == 'linux'
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     steps:
@@ -61,7 +67,7 @@ jobs:
           sudo apt-get install -y -qq build-essential cmake clang pkg-config libxkbcommon-dev libxkbcommon-x11-0 \
             libwayland-dev libasound2-dev libx11-dev libxi-dev libxtst-dev libxcursor1 libxrandr2 \
             mesa-vulkan-drivers libvulkan-dev espeak-ng xvfb xterm xdotool dpkg-dev desktop-file-utils
-      - name: Vulkan SDK (cached)
+      - name: Vulkan SDK version
         run: |
           VER=$(curl -fsSL https://vulkan.lunarg.com/sdk/latest/linux.json | python3 -c 'import sys,json;print(json.load(sys.stdin)["linux"])')
           echo "VULKAN_VERSION=$VER" >> $GITHUB_ENV
@@ -75,17 +81,13 @@ jobs:
             mkdir -p ~/vulkan-sdk
             curl -fsSL "https://sdk.lunarg.com/sdk/download/$VULKAN_VERSION/linux/vulkansdk-linux-x86_64-$VULKAN_VERSION.tar.xz" | tar -xJ -C ~/vulkan-sdk
           fi
-          # The SDK supplies headers and glslc; the loader library comes from libvulkan-dev (newer
-          # LunarG Linux tarballs don't ship one).
           echo "VULKAN_SDK=$HOME/vulkan-sdk/$VULKAN_VERSION/x86_64" >> $GITHUB_ENV
           echo "$HOME/vulkan-sdk/$VULKAN_VERSION/x86_64/bin" >> $GITHUB_PATH
           echo "Vulkan_LIBRARY=/usr/lib/x86_64-linux-gnu/libvulkan.so" >> $GITHUB_ENV
-      - run: rustup toolchain install $RUST_VERSION --profile minimal && rustup default $RUST_VERSION
       - uses: Swatinem/rust-cache@v2
         with:
           key: linux-full
           cache-on-failure: true
-      # Tests run in the release profile so packaging reuses the same build.
       - name: Unit and headless UI tests
         run: cargo test --release --workspace --exclude sayzap-engine --exclude sayzap-whisper-sys
       - name: Engine tests
@@ -93,7 +95,6 @@ jobs:
       - name: Package (AppImage + deb)
         run: packaging/linux/package.sh
         env:
-          SAYZAP_LICENSE_PUBLIC_KEY: ${{ vars.SAYZAP_LICENSE_PUBLIC_KEY }}
           SAYZAP_UPDATE_PUBLIC_KEY: ${{ vars.SAYZAP_UPDATE_PUBLIC_KEY }}
       - name: Smoke test — engine from the .deb transcribes real speech
         run: |
@@ -128,13 +129,11 @@ jobs:
 
   windows:
     name: Windows build, test, package
-    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || (github.event_name == 'workflow_dispatch' && (inputs.platforms == 'all' || contains(inputs.platforms, 'windows')))
-    needs: quick
+    if: github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || inputs.platforms == 'windows'
     runs-on: windows-2022
     timeout-minutes: 120
     env:
-      # A step's `if` can't read secrets (or its own env), so expose only whether they exist.
-      HAS_AZURE_SIGNING: ${{ secrets.AZURE_TENANT_ID != '' }}
+      HAS_AZURE_SIGNING: ${{ github.event_name != 'pull_request' && secrets.AZURE_TENANT_ID != '' }}
     defaults:
       run:
         shell: bash
@@ -167,24 +166,21 @@ jobs:
         run: |
           if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) { choco install nsis -y --no-progress }
           "${env:ProgramFiles(x86)}\NSIS" | Out-File -Append $env:GITHUB_PATH
-      - run: rustup toolchain install $RUST_VERSION --profile minimal && rustup default $RUST_VERSION
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-full
           cache-on-failure: true
-      # Tests run in the release profile so packaging reuses the same build.
       - name: Unit and headless UI tests
         run: cargo test --release --workspace --exclude sayzap-engine --exclude sayzap-whisper-sys
       - name: Engine tests
         run: cargo test --release -p sayzap-engine --features vulkan,dynamic-backends
-      - name: Build and stage (signs with a PFX here when one is configured)
+      - name: Build and stage (signs with a PFX on trusted refs when configured)
         shell: pwsh
         run: packaging/windows/package.ps1 -StageOnly
         env:
-          SAYZAP_LICENSE_PUBLIC_KEY: ${{ vars.SAYZAP_LICENSE_PUBLIC_KEY }}
           SAYZAP_UPDATE_PUBLIC_KEY: ${{ vars.SAYZAP_UPDATE_PUBLIC_KEY }}
-          WINDOWS_SIGN_PFX_BASE64: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
-          WINDOWS_SIGN_PASSWORD: ${{ secrets.WINDOWS_SIGN_PASSWORD }}
+          WINDOWS_SIGN_PFX_BASE64: ${{ github.event_name != 'pull_request' && secrets.WINDOWS_SIGN_PFX_BASE64 || '' }}
+          WINDOWS_SIGN_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.WINDOWS_SIGN_PASSWORD || '' }}
       - name: Sign the app binaries (Azure Trusted Signing, when configured)
         if: env.HAS_AZURE_SIGNING == 'true'
         uses: azure/trusted-signing-action@v0.5.1
@@ -205,8 +201,8 @@ jobs:
         shell: pwsh
         run: packaging/windows/package.ps1 -BundleOnly
         env:
-          WINDOWS_SIGN_PFX_BASE64: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
-          WINDOWS_SIGN_PASSWORD: ${{ secrets.WINDOWS_SIGN_PASSWORD }}
+          WINDOWS_SIGN_PFX_BASE64: ${{ github.event_name != 'pull_request' && secrets.WINDOWS_SIGN_PFX_BASE64 || '' }}
+          WINDOWS_SIGN_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.WINDOWS_SIGN_PASSWORD || '' }}
       - name: Sign the installer (Azure Trusted Signing, when configured)
         if: env.HAS_AZURE_SIGNING == 'true'
         uses: azure/trusted-signing-action@v0.5.1
@@ -245,12 +241,9 @@ jobs:
           $dir = "$env:LOCALAPPDATA\Programs\Sayzap"
           if (-not (Test-Path "$dir\sayzap.exe")) { throw "not installed" }
           if (-not (Test-Path "$dir\sayzap-engine.exe")) { throw "engine missing" }
-          $cmd = (Get-ItemProperty "HKCU:\Software\Classes\sayzap\shell\open\command").'(default)'
-          if ($cmd -notmatch 'sayzap.exe') { throw "URL scheme not registered" }
-          # The installed binaries must load with the runtime DLLs shipped next to them.
+          if (Test-Path "HKCU:\Software\Classes\sayzap") { throw "legacy sayzap:// protocol should not be registered" }
           & "$dir\sayzap-engine.exe" --devices
           if ($LASTEXITCODE -ne 0) { throw "installed engine didn't start (exit $LASTEXITCODE)" }
-          # A release app has no headless tooling: --list-scenes exits with 2 once it has loaded.
           $p = Start-Process -FilePath "$dir\sayzap.exe" -ArgumentList "--list-scenes" -Wait -PassThru
           if ($p.ExitCode -ne 2) { throw "installed app didn't start (exit $($p.ExitCode))" }
           Start-Process -Wait -FilePath "$dir\Uninstall.exe" -ArgumentList "/S"
@@ -264,23 +257,23 @@ jobs:
 
   macos:
     name: macOS build, test, package
-    if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && (inputs.platforms == 'all' || inputs.platforms == 'macos'))
-    needs: quick
+    if: github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || inputs.platforms == 'macos'
     runs-on: macos-latest
     timeout-minutes: 90
     env:
       MACOSX_DEPLOYMENT_TARGET: "13.0"
-      HAS_MACOS_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
+      HAS_MACOS_CERT: ${{ github.event_name != 'pull_request' && secrets.MACOS_CERT_P12 != '' }}
     steps:
       - uses: actions/checkout@v5
-      - run: rustup toolchain install $RUST_VERSION --profile minimal --target x86_64-apple-darwin && rustup default $RUST_VERSION
+      - run: rustup target add x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
           key: macos-full
           cache-on-failure: true
-      # Same target and profile as the packaging step's Apple silicon half, so it's built once.
       - name: Unit and headless UI tests
         run: cargo test --release --target aarch64-apple-darwin --workspace --exclude sayzap-engine --exclude sayzap-whisper-sys
+      - name: Engine tests
+        run: cargo test --release --target aarch64-apple-darwin -p sayzap-engine --features metal
       - name: Import signing certificate (when configured)
         if: env.HAS_MACOS_CERT == 'true'
         env:
@@ -297,12 +290,11 @@ jobs:
         run: packaging/macos/package.sh --arch universal
         env:
           SAYZAP_BUILD_NUMBER: ${{ github.run_number }}
-          SAYZAP_LICENSE_PUBLIC_KEY: ${{ vars.SAYZAP_LICENSE_PUBLIC_KEY }}
           SAYZAP_UPDATE_PUBLIC_KEY: ${{ vars.SAYZAP_UPDATE_PUBLIC_KEY }}
-          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ github.event_name != 'pull_request' && secrets.MACOS_SIGN_IDENTITY || '' }}
+          APPLE_ID: ${{ github.event_name != 'pull_request' && secrets.APPLE_ID || '' }}
+          APPLE_TEAM_ID: ${{ github.event_name != 'pull_request' && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_APP_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.APPLE_APP_PASSWORD || '' }}
       - name: Smoke test — packaged engine transcribes real speech
         run: scripts/ci/smoke-engine.sh packaging/out/Sayzap.app/Contents/MacOS
       - name: Smoke test — headless UI renders
@@ -319,3 +311,39 @@ jobs:
         with:
           name: screens-macos
           path: packaging/out/screens-macos
+
+  release:
+    name: Publish GitHub Release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [docs, linux, windows, macos]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: quick
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Stage installers
+        run: |
+          mkdir -p release
+          find dist -type f -name 'Sayzap-*' -exec cp {} release/ \;
+          ls -lh release
+      - name: Sign update manifest and publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SAYZAP_UPDATE_SIGNING_KEY: ${{ secrets.SAYZAP_UPDATE_SIGNING_KEY }}
+          SAYZAP_UPDATE_PUBLIC_KEY: ${{ vars.SAYZAP_UPDATE_PUBLIC_KEY }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          python3 scripts/release/make-release.py \
+            --version "$VERSION" \
+            --dir release \
+            --repo "${{ github.repository }}" \
+            --update-key env:SAYZAP_UPDATE_SIGNING_KEY \
+            --no-site-update \
+            --publish
+          cargo run -q -p sayzap-core --example verify_manifest -- release/update-manifest.json

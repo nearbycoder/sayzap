@@ -34,18 +34,7 @@
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Sayzap listens only while you hold your dictation key, and turns your speech into text right on this Mac. Audio never leaves your computer.</string>
-	<key>CFBundleURLTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>io.github.nearbycoder.sayzap</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>sayzap</string>
-			</array>
-		</dict>
-	</array>
 	<key>NSHumanReadableCopyright</key>
-	<string>© 2026 Sayzap</string>
+	<string>© 2026 nearbycoder and contributors (MIT)</string>
 </dict>
 </plist>

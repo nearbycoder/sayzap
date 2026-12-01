@@ -29,7 +29,7 @@ Copy-Item target\release\sayzap.exe $stage
 & bash scripts/stage-engine.sh target/release ($stage -replace '\\', '/')
 if ($LASTEXITCODE) { throw "staging the engine failed" }
 Copy-Item crates\sayzap\resources\ggml-silero-v6.2.0.bin "$stage\resources\"
-Copy-Item THIRD_PARTY_NOTICES.md, packaging\EULA.txt "$stage\licenses\"
+Copy-Item THIRD_PARTY_NOTICES.md, LICENSE "$stage\licenses\"
 python scripts/release/rust-licenses.py --target x86_64-pc-windows-msvc --out "$stage\licenses\RUST_CRATES.md"
 if ($LASTEXITCODE) { throw "a dependency's license needs review" }
 Copy-Item crates\sayzap-whisper-sys\vendor\whisper.cpp\LICENSE "$stage\licenses\whisper.cpp-LICENSE.txt"

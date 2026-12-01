@@ -1,10 +1,8 @@
 name: Site
 
-# Builds the marketing site and publishes the built files to the public nearbycoder/sayzap-site
-# repo, whose own workflow deploys them to GitHub Pages. Publishing needs the SITE_DEPLOY_KEY
-# secret (an SSH deploy key with write access to sayzap-site); without it the job only builds.
-# Set the repository variable SITE_PUBLISH to "false" to pause publishing (e.g. before a release
-# whose downloads the site already links to exists).
+# Builds the Sayzap website and publishes the built files to the public nearbycoder/sayzap-site
+# repo, whose own workflow deploys them to GitHub Pages. Publishing runs only on pushes to main
+# (never on pull requests from forks).
 on:
   push:
     branches: [main]
@@ -12,6 +10,9 @@ on:
   pull_request:
     paths: ["site/**", ".github/workflows/site.yml"]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: site-${{ github.ref }}
@@ -35,7 +36,6 @@ jobs:
         env:
           SITE_ORIGIN: ${{ vars.SITE_ORIGIN || 'https://nearbycoder.github.io' }}
           SITE_BASE: ${{ vars.SITE_BASE || '/sayzap-site/' }}
-          PUBLIC_API_BASE: ${{ vars.PUBLIC_API_BASE || 'http://localhost:4340' }}
       - name: Publish to nearbycoder/sayzap-site
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.SITE_PUBLISH != 'false'
         env:

@@ -1,7 +1,7 @@
 ---
 import Logo from './Logo.astro';
 import { url } from '../lib/url';
-import { SITE, LINKS, LEGAL_DRAFT, COMPARISON, RELEASE, SUPPORT } from '../config';
+import { LINKS, COMPARISON, RELEASE } from '../config';
 
 const year = 2026;
 ---
@@ -16,7 +16,7 @@ const year = 2026;
         <p class="site-footer__tag">Say it. Zap. It’s typed.</p>
         <p class="site-footer__made">
           <span class="wavelet" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-          Made with Rune — no Electron.
+          Free &amp; MIT open source · Built in Rust + Rune — no Electron.
         </p>
       </div>
 
@@ -24,47 +24,47 @@ const year = 2026;
         <h2 class="label">Product</h2>
         <ul role="list">
           <li><a href={url('#features')}>Features</a></li>
-          <li><a href={url('#pricing')}>Pricing</a></li>
           <li><a href={url('download/')}>Download</a></li>
           <li><a href={url('changelog/')}>Changelog</a></li>
-          <li><a href={url('buy/')}>Buy a license</a></li>
+          <li><a href={url('privacy/')}>Privacy</a></li>
         </ul>
       </nav>
 
-      <nav aria-label="Support" class="site-footer__col">
-        <h2 class="label">Support</h2>
+      <nav aria-label="Open source" class="site-footer__col">
+        <h2 class="label">Open source</h2>
         <ul role="list">
-          <li><a href={url('recover/')}>Recover your key</a></li>
-          <li><a href={LINKS.support}>{SUPPORT.label}</a></li>
-          <li><a href={LINKS.releases} rel="noopener">Releases on GitHub</a></li>
+          <li><a href={LINKS.repo} rel="noopener">Source on GitHub</a></li>
+          <li><a href={LINKS.building} rel="noopener">Build from source</a></li>
+          <li><a href={LINKS.userGuide} rel="noopener">User guide</a></li>
+          <li><a href={LINKS.license} rel="noopener">MIT License</a></li>
+        </ul>
+      </nav>
+
+      <nav aria-label="Help" class="site-footer__col">
+        <h2 class="label">Help</h2>
+        <ul role="list">
+          <li><a href={url('download/#first-launch')}>First-launch guide</a></li>
+          <li><a href={LINKS.troubleshooting} rel="noopener">Troubleshooting</a></li>
+          <li><a href={LINKS.issues} rel="noopener">Report an issue</a></li>
           <li><a href={url('#faq')}>FAQ</a></li>
-        </ul>
-      </nav>
-
-      <nav aria-label="Legal" class="site-footer__col">
-        <h2 class="label">Legal{LEGAL_DRAFT && <span class="site-footer__draft">drafts</span>}</h2>
-        <ul role="list">
-          <li><a href={url('privacy/')}>Privacy policy</a></li>
-          <li><a href={url('terms/')}>Terms &amp; EULA</a></li>
-          <li><a href={url('refund/')}>Refund policy</a></li>
         </ul>
       </nav>
     </div>
 
     <div class="site-footer__notes">
       <p>
-        <strong>Privacy, here too:</strong> this website sets no cookies and runs no analytics or trackers. Fonts are
-        self-hosted. Stripe.js loads only on the <a href={url('buy/')}>checkout page</a>.
+        <strong>Privacy, here too:</strong> this website sets no cookies, runs no analytics and loads zero third-party
+        scripts. Fonts are self-hosted.
       </p>
       <p>
-        <strong>Price comparison:</strong> competitor prices are list prices for individual plans as published on
+        <strong>Subscription comparison:</strong> competitor rates are published individual-plan figures from
         <a href={COMPARISON.sources[0].url} rel="noopener">{COMPARISON.sources[0].name}</a> and
         <a href={COMPARISON.sources[1].url} rel="noopener">{COMPARISON.sources[1].name}</a>, checked
-        {COMPARISON.checkedOnLabel}. Prices change — check their sites for current pricing. Sayzap prices
-        are in USD.
+        {COMPARISON.checkedOnLabel}. Rates change — check their sites for current figures.
       </p>
       <p class="site-footer__legal">
-        © {year} Sayzap · Version {RELEASE.version} · OpenAI Whisper (MIT) · whisper.cpp (MIT) · Qwen3.5 (Apache-2.0)
+        © {year} nearbycoder &amp; contributors (MIT) · v{RELEASE.version} · OpenAI Whisper (MIT) · whisper.cpp (MIT) ·
+        Qwen3.5 (Apache-2.0) · Silero VAD (MIT)
       </p>
     </div>
   </div>
@@ -115,13 +115,6 @@ const year = 2026;
     display: flex;
     align-items: center;
     gap: 8px;
-  }
-  .site-footer__draft {
-    padding: 1px 7px;
-    border-radius: 999px;
-    background: var(--zap);
-    color: var(--ink);
-    font-size: 0.65rem;
   }
   .site-footer__col ul {
     display: grid;

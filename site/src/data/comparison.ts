@@ -1,12 +1,11 @@
 /**
- * Price-and-billing-model comparison (docs/brand.md, "Factual subscription comparison",
- * checked Nov 30, 2026). Compare price and model only — no claims about features,
+ * Cost-and-billing-model comparison (docs/brand.md, checked Nov 30, 2026).
+ * Compares published individual-plan costs only — no claims about features,
  * accuracy or privacy of other products.
  *
  * For N months of use:
- *   low  = the cheapest way to cover N months with the plan's listed billing options
- *   high = paying month-to-month (for Sayzap: the one-time price)
- * At 12 and 36 months this reproduces the ranges in brand.md exactly.
+ *   low  = cheapest listed billing option covering N months
+ *   high = paying month-to-month (for Sayzap: always $0)
  */
 export interface BillingOption {
   label: string;
@@ -15,7 +14,7 @@ export interface BillingOption {
 export interface Plan {
   id: 'sayzap' | 'wispr' | 'superwhisper';
   name: string;
-  pricing: string;
+  billing: string;
   source?: { label: string; url: string };
   options: BillingOption[];
   /** The option that defines the high end (month-to-month). */
@@ -31,23 +30,27 @@ export const PLANS: Plan[] = [
   {
     id: 'sayzap',
     name: 'Sayzap',
-    pricing: '$49 once (launch price), $69 regular',
-    options: [{ label: 'one-time', cost: () => 49 }],
+    billing: '$0 forever · Free & open source (MIT)',
+    options: [{ label: 'MIT open source', cost: () => 0 }],
   },
   {
     id: 'wispr',
     name: 'Wispr Flow Pro',
-    pricing: '$15/mo monthly, or $144/yr billed annually',
-    source: { label: 'wisprflow.ai/pricing', url: 'https://wisprflow.ai/pricing' },
+    billing: '$15/mo monthly, or $144/yr billed annually',
+    source: { label: 'wisprflow.ai', url: 'https://wisprflow.ai/pricing' },
     options: [wisprMonthly, { label: 'annual', cost: (m) => r2(144 * Math.ceil(m / 12)) }],
     monthly: wisprMonthly,
   },
   {
     id: 'superwhisper',
     name: 'Superwhisper Pro',
-    pricing: '$8.49/mo, $84.99/yr, or $249.99 lifetime',
+    billing: '$8.49/mo, $84.99/yr, or $249.99 one-time',
     source: { label: 'superwhisper.com', url: 'https://superwhisper.com' },
-    options: [swMonthly, { label: 'annual', cost: (m) => r2(84.99 * Math.ceil(m / 12)) }, { label: 'lifetime', cost: () => 249.99 }],
+    options: [
+      swMonthly,
+      { label: 'annual', cost: (m) => r2(84.99 * Math.ceil(m / 12)) },
+      { label: 'one-time', cost: () => 249.99 },
+    ],
     monthly: swMonthly,
   },
 ];
