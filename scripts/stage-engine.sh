@@ -12,16 +12,17 @@ outs=("$src"/build/llama-cpp-sys-2-*/out)
 out=""
 for o in "${outs[@]}"; do [[ -d "$o/backends" ]] && out="$o"; done
 if [[ -n "$out" ]]; then
+  libs=()
   for dir in "$out/lib" "$out/bin" "$out/build/bin" "$out/build/bin/Release"; do
     for f in "$dir"/libggml*.dylib "$dir"/libllama*.dylib "$dir"/libggml*.so* "$dir"/libllama*.so* "$dir"/*.dll; do
       case "$(basename "$f")" in
         *ggml-cpu*|*ggml-metal*|*ggml-vulkan*) ;;  # backend modules come from backends/
-        *) cp -a "$f" "$dest/" ;;
+        *) cp -a "$f" "$dest/"; libs+=("$(basename "$f")") ;;
       esac
     done
   done
   cp -a "$out/backends/"* "$dest/"
-  echo "staged dynamic engine; backends: $(cd "$out/backends" && ls | tr '\n' ' ')"
+  echo "staged dynamic engine; libraries: ${libs[*]:-none}; backends: $(cd "$out/backends" && ls | tr '\n' ' ')"
 else
   echo "staged static engine"
 fi

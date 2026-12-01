@@ -21,9 +21,15 @@ if [[ ! -f "$model" ]]; then curl -fsSL -o "$model" "$WHISPER_BASE_URL"; fi
 # Hash from stdin: with a file argument, sha256sum escapes some paths and prefixes the hash with "\".
 sum=$( (sha256sum < "$model" 2>/dev/null || shasum -a 256 < "$model") | cut -d' ' -f1)
 [[ "$sum" == "$WHISPER_BASE_SHA256" ]] || { echo "model checksum mismatch: $sum"; exit 1; }
-echo "== devices"; "$exe" --devices 2>&1 | grep -Ev '^(ggml_|load_backend)' || true
+echo "== devices"
+dev=$("$exe" --devices 2>&1) && st=0 || st=$?
+echo "$dev" | grep -Ev '^(ggml_|load_backend)' || true
+[[ $st == 0 ]] || { echo "FAIL: the engine didn't start (exit status $st; on Windows 3221225781 = a DLL is missing, 3221225785 = a DLL is too old)"; exit 1; }
 transcribe() {
-  "$exe" --transcribe "$wav" --model "$model" "$@" 2>&1 | grep -Ev '^(ggml_|whisper_|load_backend|\[whisper\])' || true
+  local o s
+  o=$("$exe" --transcribe "$wav" --model "$model" "$@" 2>&1) && s=0 || s=$?
+  echo "$o" | grep -Ev '^(ggml_|whisper_|load_backend|\[whisper\])' || true
+  [[ $s == 0 ]] || echo "(engine exited with status $s)"
 }
 heard() { echo "$1" | grep -qi "meeting" && echo "$1" | grep -qi "thursday"; }
 echo "== transcribe (default device)"

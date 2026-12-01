@@ -38,10 +38,23 @@ Copy-Item crates\sayzap\assets\fonts\OFL-*.txt "$stage\licenses\"
 # The engine's DLLs use the shared MSVC runtime; ship it app-locally (permitted by the
 # Visual C++ Redistributable license) so a fresh Windows install doesn't need the redist.
 $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
-$crt = Get-ChildItem -Path "$vs\VC\Redist\MSVC" -Recurse -Filter "vcruntime140.dll" | Where-Object { $_.FullName -match '\\x64\\Microsoft\.VC\d+\.CRT\\' } | Select-Object -First 1
-if ($crt) {
-  Copy-Item (Join-Path $crt.DirectoryName "*.dll") $stage
-  Write-Host "    bundled MSVC runtime from $($crt.DirectoryName)"
+# The runtime must be at least as new as the toolset that built the binaries (an older msvcp140.dll
+# next to the exe wins over the system's and breaks startup), so take the version Visual Studio
+# declares as its default redist, else the newest one; never the OneCore variants.
+$crtDir = $null
+$defaultVer = Get-Content "$vs\VC\Auxiliary\Build\Microsoft.VCRedistVersion.default.txt" -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($defaultVer) {
+  $crtDir = Get-ChildItem "$vs\VC\Redist\MSVC\$($defaultVer.Trim())\x64" -Directory -Filter "Microsoft.VC*.CRT" -ErrorAction SilentlyContinue | Select-Object -First 1
+}
+if (-not $crtDir) {
+  $crtDir = Get-ChildItem "$vs\VC\Redist\MSVC" -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } |
+    Sort-Object { [version]$_.Name } -Descending |
+    ForEach-Object { Get-ChildItem (Join-Path $_.FullName "x64") -Directory -Filter "Microsoft.VC*.CRT" -ErrorAction SilentlyContinue } |
+    Select-Object -First 1
+}
+if ($crtDir) {
+  Copy-Item (Join-Path $crtDir.FullName "*.dll") $stage
+  Write-Host "    bundled MSVC runtime from $($crtDir.FullName)"
 } else {
   Write-Warning "MSVC runtime not found; the build will need the VC++ redistributable"
 }
