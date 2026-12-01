@@ -11,40 +11,40 @@
       "label": "macOS universal (.dmg)",
       "file": "Sayzap-macOS-universal.dmg",
       "minOs": "macOS 13+",
-      "size": 0,
-      "sha256": ""
+      "size": 40465501,
+      "sha256": "503118ca140940d73e155263c1caf4d9b8cfd530b744b8eed8a341bef07f2891"
     },
     {
       "os": "windows",
       "label": "Windows installer (.exe)",
       "file": "Sayzap-Windows-x64-Setup.exe",
       "minOs": "Windows 10 / 11 (x64)",
-      "size": 0,
-      "sha256": ""
+      "size": 19540725,
+      "sha256": "682a25b68f896f6b0782d8dd8f756595f83c2a816c42550392c6e2299ecb63bd"
     },
     {
       "os": "windows",
       "label": "Windows portable (.zip)",
       "file": "Sayzap-Windows-x64-portable.zip",
       "minOs": "Windows 10 / 11 (x64)",
-      "size": 0,
-      "sha256": ""
+      "size": 37166763,
+      "sha256": "97a915a357d38f2ff2ab4d50084d6e22b4a1746b3e7eaf7c371a51e30bbe2482"
     },
     {
       "os": "linux",
       "label": "Linux AppImage",
       "file": "Sayzap-Linux-x86_64.AppImage",
       "minOs": "x64 · X11 / Wayland",
-      "size": 0,
-      "sha256": ""
+      "size": 40897016,
+      "sha256": "591d74157f85017c4f285be7be3fc35d43860e5e57bb460beabfc68f22cce7c0"
     },
     {
       "os": "linux",
       "label": "Debian / Ubuntu (.deb)",
       "file": "Sayzap-Linux-amd64.deb",
       "minOs": "Ubuntu 22.04+ / Debian 12+",
-      "size": 0,
-      "sha256": ""
+      "size": 28455108,
+      "sha256": "c2a0f6b4e50e6422b5f8a8a6808663ce1720adfd6385b7dd49ce9ba7f48c8fe2"
     }
   ]
 }

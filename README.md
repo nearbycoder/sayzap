@@ -29,13 +29,13 @@
 
 Grab the installer for your system directly from GitHub Releases, or visit the **[Sayzap website](https://nearbycoder.github.io/sayzap-site/download/)** and **[All releases](https://github.com/nearbycoder/sayzap/releases)**:
 
-| Platform | File type | Download | Approx. size | Minimum OS | Checksums |
+| Platform | File type | Download | Size | Minimum OS | Checksums |
 | --- | --- | --- | ---: | --- | --- |
-| **macOS** *(Apple silicon & Intel)* | Universal `.dmg` | [Sayzap-macOS-universal.dmg](https://github.com/nearbycoder/sayzap/releases/latest/download/Sayzap-macOS-universal.dmg) | ~40 MB | macOS 13 (Ventura) | [SHA256SUMS.txt](https://github.com/nearbycoder/sayzap/releases/latest/download/SHA256SUMS.txt) |
-| **Windows (x64)** | Per-user installer (`.exe`) | [Sayzap-Windows-x64-Setup.exe](https://github.com/nearbycoder/sayzap/releases/latest/download/Sayzap-Windows-x64-Setup.exe) | ~20 MB | Windows 10 / 11 (64-bit) | [SHA256SUMS.txt](https://github.com/nearbycoder/sayzap/releases/latest/download/SHA256SUMS.txt) |
-| **Windows (x64)** | Portable archive (`.zip`) | [Sayzap-Windows-x64-portable.zip](https://github.com/nearbycoder/sayzap/releases/latest/download/Sayzap-Windows-x64-portable.zip) | ~38 MB | Windows 10 / 11 (64-bit) | [SHA256SUMS.txt](https://github.com/nearbycoder/sayzap/releases/latest/download/SHA256SUMS.txt) |
-| **Linux (x64)** | AppImage | [Sayzap-Linux-x86_64.AppImage](https://github.com/nearbycoder/sayzap/releases/latest/download/Sayzap-Linux-x86_64.AppImage) | ~41 MB | glibc 2.35+ (Ubuntu 22.04+) | [SHA256SUMS.txt](https://github.com/nearbycoder/sayzap/releases/latest/download/SHA256SUMS.txt) |
-| **Linux (x64)** | Debian / Ubuntu package (`.deb`) | [Sayzap-Linux-amd64.deb](https://github.com/nearbycoder/sayzap/releases/latest/download/Sayzap-Linux-amd64.deb) | ~29 MB | Ubuntu 22.04+ / Debian 12+ | [SHA256SUMS.txt](https://github.com/nearbycoder/sayzap/releases/latest/download/SHA256SUMS.txt) |
+| **macOS** *(Apple silicon & Intel)* | Universal `.dmg` | [Sayzap-macOS-universal.dmg](https://github.com/nearbycoder/sayzap/releases/latest/download/Sayzap-macOS-universal.dmg) | 40.5 MB | macOS 13 (Ventura) | [SHA256SUMS.txt](https://github.com/nearbycoder/sayzap/releases/latest/download/SHA256SUMS.txt) |
+| **Windows (x64)** | Per-user installer (`.exe`) | [Sayzap-Windows-x64-Setup.exe](https://github.com/nearbycoder/sayzap/releases/latest/download/Sayzap-Windows-x64-Setup.exe) | 19.5 MB | Windows 10 / 11 (64-bit) | [SHA256SUMS.txt](https://github.com/nearbycoder/sayzap/releases/latest/download/SHA256SUMS.txt) |
+| **Windows (x64)** | Portable archive (`.zip`) | [Sayzap-Windows-x64-portable.zip](https://github.com/nearbycoder/sayzap/releases/latest/download/Sayzap-Windows-x64-portable.zip) | 37.2 MB | Windows 10 / 11 (64-bit) | [SHA256SUMS.txt](https://github.com/nearbycoder/sayzap/releases/latest/download/SHA256SUMS.txt) |
+| **Linux (x64)** | AppImage | [Sayzap-Linux-x86_64.AppImage](https://github.com/nearbycoder/sayzap/releases/latest/download/Sayzap-Linux-x86_64.AppImage) | 40.9 MB | glibc 2.35+ (Ubuntu 22.04+) | [SHA256SUMS.txt](https://github.com/nearbycoder/sayzap/releases/latest/download/SHA256SUMS.txt) |
+| **Linux (x64)** | Debian / Ubuntu package (`.deb`) | [Sayzap-Linux-amd64.deb](https://github.com/nearbycoder/sayzap/releases/latest/download/Sayzap-Linux-amd64.deb) | 28.5 MB | Ubuntu 22.04+ / Debian 12+ | [SHA256SUMS.txt](https://github.com/nearbycoder/sayzap/releases/latest/download/SHA256SUMS.txt) |
 
 > **Unsigned builds:** Releases are built on free public GitHub runners and are not yet signed with paid Apple or Microsoft developer certificates. See [First launch on an unsigned build](#first-launch-on-an-unsigned-build) below for the one-time 20-second launch steps.
 
