@@ -1,0 +1,23 @@
+[package]
+name = "sayzap-whisper-sys"
+description = "whisper.cpp (vendored v1.9.6) compiled against the ggml that llama-cpp-sys-2 builds, so speech and the cleanup LLM share one ggml"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+publish.workspace = true
+links = "sayzap_whisper"
+build = "build.rs"
+
+[features]
+default = []
+# Forwarded to llama-cpp-sys-2 so ggml is built with the same backends whisper uses.
+metal = ["llama-cpp-sys-2/metal"]
+vulkan = ["llama-cpp-sys-2/vulkan"]
+dynamic-backends = ["llama-cpp-sys-2/dynamic-backends"]
+
+[dependencies]
+# Pinned exactly: vendor/ggml-include must be the headers of the ggml this version builds.
+llama-cpp-sys-2 = { version = "=0.1.161", default-features = false }
+
+[build-dependencies]
+cc = { version = "1.2", features = ["parallel"] }

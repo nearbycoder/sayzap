@@ -1,0 +1,17 @@
+/target
+**/target
+.DS_Store
+/.dev-secrets/
+*.p12
+*.pfx
+*.pem
+.env
+.env.*
+!.env.example
+node_modules/
+/dist/
+/site/dist/
+/service/.wrangler/
+/service/dist/
+/packaging/out/
+*.log

@@ -1,0 +1,95 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/sayzap-license",
+    "crates/sayzap-core",
+    "crates/sayzap-proto",
+    "crates/sayzap-platform",
+    "crates/sayzap-engine",
+    "crates/sayzap-whisper-sys",
+    "crates/sayzap",
+    "tools/keygen",
+]
+default-members = [
+    "crates/sayzap-license",
+    "crates/sayzap-core",
+    "crates/sayzap-proto",
+    "crates/sayzap-platform",
+    "crates/sayzap",
+    "tools/keygen",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "LicenseRef-Sayzap-EULA"
+publish = false
+rust-version = "1.99"
+repository = "https://github.com/nearbycoder/sayzap"
+
+[workspace.dependencies]
+sayzap-license = { path = "crates/sayzap-license" }
+sayzap-core = { path = "crates/sayzap-core" }
+sayzap-proto = { path = "crates/sayzap-proto" }
+sayzap-platform = { path = "crates/sayzap-platform" }
+sayzap-whisper-sys = { path = "crates/sayzap-whisper-sys" }
+
+# Rune: pinned `dev` revision. Every Rune line below and in [patch.crates-io] must use the same
+# URL and rev (see Rune's README, "Depending on Rune"); `rune check` verifies it.
+rune = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
+
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }
+sha2 = "0.10"
+hex = "0.4"
+rand_core = { version = "0.6", features = ["getrandom"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+anyhow = "1"
+log = "0.4"
+dirs = "6"
+parking_lot = "0.12"
+crossbeam-channel = "0.5"
+time = { version = "0.3", features = ["local-offset", "formatting", "macros"] }
+url = "2"
+percent-encoding = "2"
+
+[patch.crates-io]
+# Cargo does not inherit [patch.crates-io] from dependencies; these mirror Rune's own list at
+# the same rev (Rune's root Cargo.toml). `accesskit_unix` joined the list after the CLI's
+# template was written, so it is added here by hand.
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = "symbols"
+panic = "unwind"
+
+# Fast iteration profile used by `rune dev` hot patching.
+[profile.rune-hot]
+inherits = "dev"
+debug = 0
+incremental = true
+
+[profile.rune-hot.package.png]
+opt-level = 3
+
+[profile.rune-hot.package.fdeflate]
+opt-level = 3
+
+# Keep the dev build usable: the engine's C++ and image decoding are slow unoptimized.
+[profile.dev.package."*"]
+opt-level = 2
+debug = 0

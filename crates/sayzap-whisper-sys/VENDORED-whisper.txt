@@ -1,0 +1,1 @@
+whisper.cpp v1.9.6 (https://github.com/ggml-org/whisper.cpp/tree/v1.9.6), MIT

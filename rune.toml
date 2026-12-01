@@ -1,0 +1,4 @@
+[dev]
+patch = ["crates/sayzap/src/ui/**/*.rs"]
+features = []
+bin = "sayzap"
