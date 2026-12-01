@@ -216,7 +216,7 @@ impl Controller {
         self.mic_devices = sayzap_platform::audio::input_devices();
         self.restart_watcher();
         self.start_engine();
-        if self.settings.launch_at_login {
+        if self.settings.launch_at_login && installed_build() {
             let _ = sayzap_platform::set_launch_at_login(true);
         }
         self.push();
@@ -432,7 +432,7 @@ impl Controller {
         if old.ptt_hotkey != self.settings.ptt_hotkey || old.double_tap_lock != self.settings.double_tap_lock {
             self.restart_watcher();
         }
-        if old.launch_at_login != self.settings.launch_at_login {
+        if old.launch_at_login != self.settings.launch_at_login && installed_build() {
             if let Err(e) = sayzap_platform::set_launch_at_login(self.settings.launch_at_login) {
                 log::warn!("launch at login: {e}");
             }
@@ -1306,4 +1306,15 @@ fn download_verified(url: &str, sha256: &str) -> Result<std::path::PathBuf, Stri
     }
     std::fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
     Ok(dest)
+}
+
+/// Whether this is an installed copy rather than a development build: `cargo run` binaries under a
+/// `target/` folder (and runs with a throwaway `SAYZAP_HOME`) never register themselves to start
+/// at login.
+fn installed_build() -> bool {
+    if std::env::var_os("SAYZAP_HOME").is_some() {
+        return false;
+    }
+    let exe = std::env::current_exe().unwrap_or_default();
+    !exe.components().any(|c| c.as_os_str() == "target")
 }

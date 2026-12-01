@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use sayzap_core::settings::InsertMethod;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{KEYEVENTF_KEYUP, SetFocus, VK_MENU, keybd_event};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 fn wide(s: &str) -> Vec<u16> {
@@ -51,11 +51,16 @@ fn types_and_pastes_into_a_real_edit_control() {
         let edit = CreateWindowExW(0, wide("EDIT").as_ptr(), std::ptr::null(), WS_CHILD | WS_VISIBLE | WS_BORDER | (ES_MULTILINE as u32) | (ES_AUTOVSCROLL as u32), 10, 10, 560, 220, hwnd, std::ptr::null_mut(), hinst, std::ptr::null());
         assert!(!edit.is_null());
         ShowWindow(hwnd, SW_SHOW);
+        // Windows only lets the process that received the last input take the foreground; a
+        // synthetic Alt press satisfies that (the usual workaround for test harnesses).
+        keybd_event(VK_MENU as u8, 0, 0, 0);
         SetForegroundWindow(hwnd);
+        keybd_event(VK_MENU as u8, 0, KEYEVENTF_KEYUP, 0);
         SetFocus(edit);
         pump_for(Duration::from_millis(400));
         let fg = GetForegroundWindow();
         eprintln!("foreground is our window: {}", fg == hwnd);
+        assert_eq!(fg, hwnd, "couldn't bring the test window to the foreground; typed input would go elsewhere");
 
         // Typing happens on another thread; this one pumps messages so the EDIT receives them.
         let t = std::thread::spawn(|| sayzap_platform::insert_text("Typed by Sayzap: café ✓", &InsertMethod::Type, true, None));

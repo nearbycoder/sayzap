@@ -33,6 +33,7 @@ stage_payload() {
   scripts/stage-engine.sh target/release "$d"
   cp crates/sayzap/resources/ggml-silero-v6.2.0.bin "$d/resources/"
   cp THIRD_PARTY_NOTICES.md "$d/licenses/"
+  python3 scripts/release/rust-licenses.py --target x86_64-unknown-linux-gnu --out "$d/licenses/RUST_CRATES.md"
   cp crates/sayzap-whisper-sys/vendor/whisper.cpp/LICENSE "$d/licenses/whisper.cpp-LICENSE.txt"
   cp crates/sayzap/assets/fonts/OFL-*.txt "$d/licenses/"
   cp packaging/EULA.txt "$d/licenses/" 2>/dev/null || true

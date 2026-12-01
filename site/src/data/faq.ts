@@ -71,7 +71,7 @@ export function faq(url: (path: string) => string): FaqItem[] {
     {
       id: 'wayland',
       q: 'Does it work on Wayland?',
-      a: `<p>Yes — Sayzap supports both X11 and Wayland. Wayland is stricter than X11 about global hotkeys and apps typing into other apps, so the details can vary between desktops (GNOME, KDE Plasma, Sway and friends). If an app won’t accept typed text, Sayzap pastes it instead and restores your clipboard. <a href="${url('download/#first-launch')}">Linux notes</a>.</p>`,
+      a: `<p>Yes. On X11 everything works out of the box. On Wayland, Sayzap goes through your desktop’s portals: global shortcuts for the hold-to-talk key and remote desktop for typing, which you approve once. Recent KDE Plasma and GNOME have both; where they’re missing, Sayzap copies the text and you paste it with Ctrl+V. <a href="${url('download/#first-launch')}">Linux notes</a>.</p>`,
     },
     {
       id: 'refunds',

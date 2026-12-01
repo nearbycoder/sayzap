@@ -67,6 +67,7 @@ rm -rf "$ICONSET"
 
 # Bundled resources: the voice-activity model and license texts.
 cp crates/sayzap/resources/ggml-silero-v6.2.0.bin "$APP/Contents/Resources/"
+python3 scripts/release/rust-licenses.py --target aarch64-apple-darwin --out "$APP/Contents/Resources/licenses/RUST_CRATES.md"
 cp THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/licenses/"
 cp crates/sayzap-whisper-sys/vendor/whisper.cpp/LICENSE "$APP/Contents/Resources/licenses/whisper.cpp-LICENSE.txt"
 cp crates/sayzap/assets/fonts/OFL-*.txt "$APP/Contents/Resources/licenses/"

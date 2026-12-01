@@ -17,6 +17,10 @@ on:
         description: "Also build macOS"
         type: boolean
         default: true
+      only_macos:
+        description: "Only macOS (Linux and Windows already passed for this commit)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -40,10 +44,15 @@ jobs:
         with:
           key: quick
       - run: cargo test -p sayzap-license -p sayzap-core -p sayzap-proto
+      - name: Dependency licenses allow commercial redistribution (all platforms)
+        run: |
+          for t in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-apple-darwin x86_64-apple-darwin; do
+            python3 scripts/release/rust-licenses.py --target $t --out /dev/null
+          done
 
   linux:
     name: Linux build, test, package
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || (github.event_name == 'workflow_dispatch' && !inputs.only_macos)
     needs: quick
     runs-on: ubuntu-22.04
     timeout-minutes: 90
@@ -121,10 +130,13 @@ jobs:
 
   windows:
     name: Windows build, test, package
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || (github.event_name == 'workflow_dispatch' && !inputs.only_macos)
     needs: quick
     runs-on: windows-2022
     timeout-minutes: 120
+    env:
+      # A step's `if` can't read secrets (or its own env), so expose only whether they exist.
+      HAS_AZURE_SIGNING: ${{ secrets.AZURE_TENANT_ID != '' }}
     defaults:
       run:
         shell: bash
@@ -166,18 +178,38 @@ jobs:
         run: cargo test --release --workspace --exclude sayzap-engine --exclude sayzap-whisper-sys
       - name: Engine tests
         run: cargo test --release -p sayzap-engine --features vulkan,dynamic-backends
-      - name: Package (NSIS installer + portable zip)
+      - name: Build and stage (signs with a PFX here when one is configured)
         shell: pwsh
-        run: packaging/windows/package.ps1
+        run: packaging/windows/package.ps1 -StageOnly
         env:
           SAYZAP_LICENSE_PUBLIC_KEY: ${{ vars.SAYZAP_LICENSE_PUBLIC_KEY }}
           SAYZAP_UPDATE_PUBLIC_KEY: ${{ vars.SAYZAP_UPDATE_PUBLIC_KEY }}
           WINDOWS_SIGN_PFX_BASE64: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
           WINDOWS_SIGN_PASSWORD: ${{ secrets.WINDOWS_SIGN_PASSWORD }}
-      - name: Code signing (Azure Trusted Signing, when configured)
-        if: env.AZURE_TENANT_ID != ''
+      - name: Sign the app binaries (Azure Trusted Signing, when configured)
+        if: env.HAS_AZURE_SIGNING == 'true'
+        uses: azure/trusted-signing-action@v0.5.1
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          files-folder: packaging/out/Sayzap
+          files-folder-filter: exe,dll
+          files-folder-recurse: true
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Package (NSIS installer + portable zip)
+        shell: pwsh
+        run: packaging/windows/package.ps1 -BundleOnly
         env:
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          WINDOWS_SIGN_PFX_BASE64: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
+          WINDOWS_SIGN_PASSWORD: ${{ secrets.WINDOWS_SIGN_PASSWORD }}
+      - name: Sign the installer (Azure Trusted Signing, when configured)
+        if: env.HAS_AZURE_SIGNING == 'true'
         uses: azure/trusted-signing-action@v0.5.1
         with:
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -227,12 +259,13 @@ jobs:
 
   macos:
     name: macOS build, test, package
-    if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.macos)
+    if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && (inputs.macos || inputs.only_macos))
     needs: quick
     runs-on: macos-14
     timeout-minutes: 90
     env:
       MACOSX_DEPLOYMENT_TARGET: "13.0"
+      HAS_MACOS_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
     steps:
       - uses: actions/checkout@v5
       - run: rustup toolchain install $RUST_VERSION --profile minimal --target x86_64-apple-darwin && rustup default $RUST_VERSION
@@ -243,7 +276,7 @@ jobs:
       - name: Unit and headless UI tests
         run: cargo test --release --target aarch64-apple-darwin --workspace --exclude sayzap-engine --exclude sayzap-whisper-sys
       - name: Import signing certificate (when configured)
-        if: env.MACOS_CERT_P12 != ''
+        if: env.HAS_MACOS_CERT == 'true'
         env:
           MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}

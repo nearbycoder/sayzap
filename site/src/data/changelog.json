@@ -8,10 +8,10 @@
       "summary": "The first build anyone outside the team can try. Everything below is on-device, on Windows, macOS and Linux.",
       "changes": {
         "added": [
-          "Push-to-talk: hold Right Alt / Right Option, speak, release. Or tap Ctrl+Alt+Space (⌃⌥Space on Mac) to toggle.",
+          "Push-to-talk: hold Right Option (Mac) or Right Ctrl (Windows, Linux), speak, release. Double-tap to keep listening hands-free, or press Ctrl+Alt+Space (⌃⌥Space on Mac) to start and stop.",
           "On-device speech-to-text with OpenAI Whisper models via whisper.cpp — Metal on Mac, Vulkan on Windows and Linux, CPU fallback everywhere.",
           "Streaming partial results while you talk, in 99 languages with automatic language detection.",
-          "On-device AI cleanup (Qwen3.5): punctuation, capitalization, filler-word removal and self-corrections.",
+          "On-device cleanup: punctuation, capitalization, filler words, stutters and self-corrections (“Tuesday, no wait, Wednesday”) — instant rules first, then an optional local Qwen3.5 model sized to your computer.",
           "Rewrite modes: Email, Chat message, Notes (bullets) and Code comment — plus per-app style rules.",
           "Custom vocabulary and text replacements.",
           "Searchable dictation history, stored locally. Turn it off or auto-clear it.",
@@ -22,7 +22,9 @@
           "14-day full trial, then 5 minutes of dictation per day, free forever."
         ],
         "known": [
-          "Pre-release builds aren't code-signed yet, so macOS and Windows will warn you the first time you open Sayzap. The download page shows how to get past it."
+          "Pre-release builds aren't code-signed yet, so macOS and Windows will warn you the first time you open Sayzap. The download page shows how to get past it.",
+          "On Linux with Wayland, hold-to-talk goes through your desktop's global-shortcuts portal and typing through the remote-desktop portal (recent KDE Plasma and GNOME). Elsewhere, Sayzap copies the text and asks you to paste.",
+          "Windows and Linux builds are tested in CI virtual machines; please report anything odd on your hardware."
         ]
       }
     }

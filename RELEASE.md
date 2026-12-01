@@ -28,6 +28,9 @@ machines without a working Vulkan driver run on the CPU.
 A `v*` tag runs the full CI matrix (Linux, Windows, macOS) with all smoke tests and uploads the
 installers as workflow artifacts (`sayzap-linux`, `sayzap-windows`, `sayzap-macos`).
 
+To save macOS minutes when `main` already passed on Linux and Windows for the release commit, run
+the workflow by hand with **Only macOS** instead of tagging (`gh workflow run CI -f only_macos=true`).
+
 ## Keys and secrets
 
 All of these are set in the private repo (Settings → Secrets and variables → Actions). Nothing
@@ -58,9 +61,11 @@ to Apple's notary service and staples the ticket. Requires an Apple Developer Pr
 Without them, the build is ad-hoc signed: Gatekeeper blocks the first launch until the user
 chooses **Open Anyway** in System Settings → Privacy & Security (the download page says so).
 
-**Windows.** With the Azure secrets, CI signs the installer with Azure Trusted Signing after
-packaging (`azure/trusted-signing-action`); with a PFX, `package.ps1` signs every exe/dll and the
-installer with `signtool` (SHA-256, RFC 3161 timestamp). Unsigned builds trigger SmartScreen
+**Windows.** CI builds and stages the app (`package.ps1 -StageOnly`), signs every `.exe` and
+`.dll` in the stage, bundles the zip and installer from the signed files (`-BundleOnly`), then
+signs the installer. With the Azure secrets the signing steps use Azure Trusted Signing
+(`azure/trusted-signing-action`); with a PFX, `package.ps1` signs with `signtool` (SHA-256,
+RFC 3161 timestamp). Unsigned builds trigger SmartScreen
 ("Windows protected your PC" → More info → Run anyway); the download page explains this.
 Reputation builds up over the first signed releases.
 
