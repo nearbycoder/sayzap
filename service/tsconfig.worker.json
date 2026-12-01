@@ -1,0 +1,10 @@
+{
+  // The Worker entry and the runtime-agnostic core, against Cloudflare's runtime types only
+  // (no Node types): proves the core uses nothing but Web-standard APIs.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["@cloudflare/workers-types"]
+  },
+  "include": ["src/worker.ts", "src/core"],
+  "exclude": ["node_modules", "dist"]
+}

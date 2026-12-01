@@ -1,0 +1,60 @@
+---
+import Legal from '../layouts/Legal.astro';
+import { SITE } from '../config';
+import { url } from '../lib/url';
+
+const placeholders = [
+  '[Effective date]',
+  '[Processing time]',
+  '[Owner decision: requests after 14 days]',
+  '[Owner decision: accidental duplicate purchases]',
+  `${SITE.supportEmail} (placeholder address)`,
+];
+---
+
+<Legal
+  title="Refund policy"
+  kicker="Legal"
+  description={`Sayzap comes with a ${SITE.refundDays}-day refund, no questions asked.`}
+  {placeholders}
+>
+  <p class="lead-big"><strong>{SITE.refundDays}-day refund, no questions asked.</strong></p>
+  <p>
+    If Sayzap isn’t for you, you can get a full refund within {SITE.refundDays} days of purchase. You don’t need to give a
+    reason.
+  </p>
+
+  <h2>How to ask</h2>
+  <ol>
+    <li>
+      Email <a href={`mailto:${SITE.supportEmail}`}>{SITE.supportEmail}</a> from the address you bought with — or include
+      that address, or the order reference from your purchase (it looks like <code>SZ-0123-4567</code>).
+    </li>
+    <li>That’s it. We refund the full amount to your original payment method through Stripe.</li>
+  </ol>
+  <p>
+    Refunds usually take <span class="placeholder">[Processing time]</span> to show up, depending on your bank.
+  </p>
+
+  <h2>After a refund</h2>
+  <p>
+    Your license ends when you’re refunded. License keys are checked offline, so please stop using yours and remove it from
+    <strong>Sayzap › License</strong>. You’re welcome to keep using the free tier ({SITE.freeMinutesPerDay} minutes a day).
+    See the <a href={url('terms/')}>terms</a>.
+  </p>
+
+  <h2>After {SITE.refundDays} days</h2>
+  <p><span class="placeholder">[Owner decision: requests after 14 days]</span></p>
+
+  <h2>Accidental duplicate purchases</h2>
+  <p><span class="placeholder">[Owner decision: accidental duplicate purchases]</span></p>
+
+  <h2>Your legal rights</h2>
+  <p>This policy is in addition to any rights you have under consumer protection law.</p>
+</Legal>
+
+<style>
+  .lead-big {
+    font-size: 1.4rem;
+  }
+</style>

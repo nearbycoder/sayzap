@@ -1,0 +1,327 @@
+---
+import SectionHead from '../SectionHead.astro';
+import { tokenize } from '../../data/demo-examples';
+
+interface Mode {
+  id: string;
+  label: string;
+  said: string;
+  kind: 'text' | 'email' | 'bullets' | 'code';
+  title?: string;
+  out: string[];
+}
+const modes: Mode[] = [
+  {
+    id: 'clean',
+    label: 'Clean-up',
+    said: '~so ~um the meeting is at ~four ~no ~wait five and ~uh bring the slides',
+    kind: 'text',
+    out: ['The meeting is at five, and bring the slides.'],
+  },
+  {
+    id: 'email',
+    label: 'Email',
+    said: 'hey sam ~um just following up on the invoice from march ~uh could you let me know when it’ll be paid thanks',
+    kind: 'email',
+    out: ['Hi Sam,', 'Just following up on the invoice from March. Could you let me know when it will be paid?', 'Thanks,'],
+  },
+  {
+    id: 'chat',
+    label: 'Chat message',
+    said: '~uh yeah sounds good i’ll push the fix in ~like ten minutes',
+    kind: 'text',
+    out: ['Yeah, sounds good! I’ll push the fix in 10 minutes.'],
+  },
+  {
+    id: 'notes',
+    label: 'Notes',
+    said: 'ideas for the launch ~um a short demo video ~uh an faq page and ~like a student discount',
+    kind: 'bullets',
+    title: 'Ideas for the launch',
+    out: ['Short demo video', 'FAQ page', 'Student discount'],
+  },
+  {
+    id: 'code',
+    label: 'Code comment',
+    said: '~um this caches the user lookup for ~like five minutes so we don’t hit the database every time',
+    kind: 'code',
+    out: ['// Caches the user lookup for 5 minutes so we', '// don’t hit the database every time.'],
+  },
+];
+---
+
+<section class="section section--alt cleanup" aria-labelledby="cleanup-title" id="cleanup">
+  <div class="wrap">
+    <SectionHead id="cleanup-title" index="03" kicker="AI cleanup · on-device">
+      <Fragment slot="title">Clean by default.<br /><span class="grad-text">Rewrite on demand.</span></Fragment>
+      A small language model (Qwen3.5) runs right on your machine. It fixes punctuation and capitalization, drops the
+      ums and uhs, and catches self-corrections. Want a different shape? Pick a rewrite mode — or let per-app rules
+      pick it for you.
+    </SectionHead>
+
+    <div class="modes">
+      <fieldset class="modes__pick">
+        <legend class="label">Mode</legend>
+        <div class="modes__opts">
+          {
+            modes.map((m, i) => (
+              <label class="mopt">
+                <input type="radio" name="cleanup-mode" value={m.id} checked={i === 0} />
+                <span>{m.label}</span>
+              </label>
+            ))
+          }
+        </div>
+      </fieldset>
+
+      <div class="modes__panels">
+        {
+          modes.map((m) => (
+            <div class="mpanel" data-mode={m.id}>
+              <div class="mpanel__col">
+                <p class="label mpanel__lab">You said</p>
+                <p class="said">
+                  {tokenize(m.said).map((t, i, all) =>
+                    t.filler ? (
+                      <>
+                        <s>{t.raw}</s>
+                        {i < all.length - 1 ? ' ' : ''}
+                      </>
+                    ) : (
+                      <>{t.raw + (i < all.length - 1 ? ' ' : '')}</>
+                    ),
+                  )}
+                </p>
+              </div>
+              <div class="mpanel__zap" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="30" height="30">
+                  <path
+                    d="M14.2 1.8 6.4 13.4h5l-2.4 8.8 8.6-12.4h-5.2Z"
+                    fill="#FFD23F"
+                    stroke="#0F0E14"
+                    stroke-width="1.3"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </div>
+              <div class="mpanel__col mpanel__col--out">
+                <p class="label mpanel__lab">Sayzap typed</p>
+                <div class:list={['typed', `typed--${m.kind}`]}>
+                  {m.kind === 'bullets' ? (
+                    <>
+                      <p class="typed__title">{m.title}</p>
+                      <ul>
+                        {m.out.map((l) => (
+                          <li>{l}</li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : (
+                    m.out.map((l) => <p>{l}</p>)
+                  )}
+                </div>
+              </div>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+
+    <ul class="cando" role="list">
+      <li><span class="cando__k mono">Aa.</span> Punctuation &amp; capitalization</li>
+      <li><span class="cando__k mono"><s>um</s></span> Filler words — “um”, “uh”, “you know”</li>
+      <li><span class="cando__k mono">4→5</span> Self-corrections — “four, no wait, five”</li>
+      <li><span class="cando__k mono">✉ • //</span> Email, Chat message, Notes &amp; Code comment modes</li>
+    </ul>
+  </div>
+</section>
+
+<style>
+  .modes {
+    display: grid;
+    gap: 18px;
+  }
+  .modes__pick {
+    border: 0;
+    padding: 0;
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+  }
+  .modes__pick legend {
+    color: var(--text-2);
+    margin-bottom: 10px;
+  }
+  .modes__opts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .mopt {
+    position: relative;
+  }
+  .mopt input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    margin: 0;
+    cursor: pointer;
+  }
+  .mopt span {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 18px;
+    border: 2px solid var(--card-border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-weight: 700;
+    transition:
+      transform 180ms var(--ease-spring),
+      background-color 160ms;
+  }
+  .mopt input:hover + span {
+    transform: translateY(-2px);
+  }
+  .mopt input:checked + span {
+    background: var(--text);
+    color: var(--bg);
+    border-color: var(--text);
+    box-shadow: var(--shadow-hard-sm);
+  }
+  .mopt input:focus-visible + span {
+    outline: 3px solid var(--focus);
+    outline-offset: 3px;
+  }
+
+  .mpanel {
+    display: none;
+    gap: 16px;
+    align-items: stretch;
+  }
+  .modes:has(input[value='clean']:checked) .mpanel[data-mode='clean'],
+  .modes:has(input[value='email']:checked) .mpanel[data-mode='email'],
+  .modes:has(input[value='chat']:checked) .mpanel[data-mode='chat'],
+  .modes:has(input[value='notes']:checked) .mpanel[data-mode='notes'],
+  .modes:has(input[value='code']:checked) .mpanel[data-mode='code'] {
+    display: grid;
+    animation: panel-in 320ms var(--ease-spring);
+  }
+  @supports not selector(:has(*)) {
+    .mpanel {
+      display: grid;
+      margin-bottom: 18px;
+    }
+  }
+  @keyframes panel-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  .mpanel__col {
+    display: grid;
+    gap: 10px;
+    align-content: start;
+    padding: clamp(18px, 2.6vw, 28px);
+    border-radius: var(--radius-lg);
+    border: 2px dashed var(--line-mid);
+    background: var(--bg);
+  }
+  .mpanel__col--out {
+    border: 2px solid var(--card-border);
+    background: var(--surface);
+    box-shadow: var(--shadow-hard);
+  }
+  .mpanel__lab {
+    color: var(--text-2);
+  }
+  .said::before {
+    content: '“';
+  }
+  .said::after {
+    content: '”';
+  }
+  .said {
+    font-family: var(--font-mono);
+    font-size: 0.95rem;
+    line-height: 1.7;
+    color: var(--text-2);
+  }
+  .said s {
+    color: var(--pop-ink);
+    text-decoration-color: var(--pop);
+    text-decoration-thickness: 2px;
+  }
+  .mpanel__zap {
+    display: grid;
+    place-items: center;
+  }
+  .mpanel__zap svg {
+    transform: rotate(90deg);
+  }
+  .typed {
+    font-size: 1.15rem;
+    line-height: 1.5;
+    font-weight: 500;
+  }
+  .typed p + p {
+    margin-top: 0.6em;
+  }
+  .typed--bullets ul {
+    padding-left: 1.2em;
+  }
+  .typed--bullets li::marker {
+    color: var(--pop);
+  }
+  .typed__title {
+    font-weight: 800;
+    letter-spacing: -0.01em;
+  }
+  .typed--code {
+    font-family: var(--font-mono);
+    font-size: 0.95rem;
+    color: var(--syn-s);
+  }
+  .typed--code p + p {
+    margin-top: 0;
+  }
+
+  .cando {
+    display: grid;
+    gap: 12px;
+    margin-top: 32px;
+  }
+  .cando li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-weight: 600;
+  }
+  .cando__k {
+    display: inline-grid;
+    place-items: center;
+    min-width: 64px;
+    padding: 6px 8px;
+    border-radius: 10px;
+    background: var(--text);
+    color: var(--bg);
+    font-size: 0.8rem;
+  }
+  .cando__k s {
+    text-decoration-color: var(--pop);
+    text-decoration-thickness: 2px;
+  }
+
+  @media (min-width: 860px) {
+    .mpanel {
+      grid-template-columns: minmax(0, 1fr) 48px minmax(0, 1fr);
+    }
+    .mpanel__zap svg {
+      transform: none;
+    }
+    .cando {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+</style>

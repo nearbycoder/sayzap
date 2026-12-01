@@ -14,7 +14,7 @@ path = "src/main.rs"
 [features]
 default = []
 hot = ["rune/hot"]
-# Release builds keep Rune's headless tooling (--snap/--tree/--script) for our UI tests and demos.
+# Release builds keep Rune's headless tooling (--snap/--tree/--script) for UI tests and demos.
 tooling = ["rune/tooling"]
 
 [dependencies]
@@ -24,10 +24,18 @@ sayzap-license.workspace = true
 sayzap-platform.workspace = true
 rune = { workspace = true, features = ["native-file-dialog"] }
 rune-kit.workspace = true
-rune-notify.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 log.workspace = true
 serde_json.workspace = true
+crossbeam-channel.workspace = true
+dirs.workspace = true
+sha2.workspace = true
+hex.workspace = true
+png = "0.17"
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
 
 [dev-dependencies]
 tempfile = "3"

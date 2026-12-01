@@ -1,0 +1,33 @@
+{
+  "name": "sayzap-site",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Marketing website for Sayzap — on-device voice dictation for Windows, macOS and Linux.",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "astro dev --port 4321",
+    "build": "astro build",
+    "preview": "astro preview --port 4322",
+    "dev-api": "node scripts/dev-api.mjs",
+    "lighthouse": "node scripts/lighthouse.mjs",
+    "screenshots": "node scripts/screenshots.mjs"
+  },
+  "dependencies": {
+    "@astrojs/sitemap": "^3.7.6",
+    "@fontsource-variable/bricolage-grotesque": "^5.3.0",
+    "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "astro": "^7.4.13"
+  },
+  "devDependencies": {
+    "@fontsource/bricolage-grotesque": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "chrome-launcher": "^1.2.3",
+    "lighthouse": "^13.6.0",
+    "puppeteer-core": "^25.19.0",
+    "satori": "^0.64.2",
+    "sharp": "^0.35.6"
+  }
+}

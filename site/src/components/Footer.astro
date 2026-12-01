@@ -1,0 +1,185 @@
+---
+import Logo from './Logo.astro';
+import { url } from '../lib/url';
+import { SITE, LINKS, LEGAL_DRAFT, COMPARISON, RELEASE } from '../config';
+
+const year = 2026;
+---
+
+<footer class="site-footer theme-dark themed">
+  <div class="wrap wrap--wide">
+    <div class="site-footer__grid">
+      <div class="site-footer__brand">
+        <a href={url('')} class="site-footer__home" aria-label="Sayzap home">
+          <Logo uid="ftr" size={40} />
+        </a>
+        <p class="site-footer__tag">Say it. Zap. It’s typed.</p>
+        <p class="site-footer__made">
+          <span class="wavelet" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+          Made with Rune — no Electron.
+        </p>
+      </div>
+
+      <nav aria-label="Product" class="site-footer__col">
+        <h2 class="label">Product</h2>
+        <ul role="list">
+          <li><a href={url('#features')}>Features</a></li>
+          <li><a href={url('#pricing')}>Pricing</a></li>
+          <li><a href={url('download/')}>Download</a></li>
+          <li><a href={url('changelog/')}>Changelog</a></li>
+          <li><a href={url('buy/')}>Buy a license</a></li>
+        </ul>
+      </nav>
+
+      <nav aria-label="Support" class="site-footer__col">
+        <h2 class="label">Support</h2>
+        <ul role="list">
+          <li><a href={url('recover/')}>Recover your key</a></li>
+          <li><a href={LINKS.support}>{SITE.supportEmail}</a></li>
+          <li><a href={LINKS.releases} rel="noopener">Releases on GitHub</a></li>
+          <li><a href={url('#faq')}>FAQ</a></li>
+        </ul>
+      </nav>
+
+      <nav aria-label="Legal" class="site-footer__col">
+        <h2 class="label">Legal{LEGAL_DRAFT && <span class="site-footer__draft">drafts</span>}</h2>
+        <ul role="list">
+          <li><a href={url('privacy/')}>Privacy policy</a></li>
+          <li><a href={url('terms/')}>Terms &amp; EULA</a></li>
+          <li><a href={url('refund/')}>Refund policy</a></li>
+        </ul>
+      </nav>
+    </div>
+
+    <div class="site-footer__notes">
+      <p>
+        <strong>Privacy, here too:</strong> this website sets no cookies and runs no analytics or trackers. Fonts are
+        self-hosted. Stripe.js loads only on the <a href={url('buy/')}>checkout page</a>.
+      </p>
+      <p>
+        <strong>Price comparison:</strong> competitor prices are list prices for individual plans as published on
+        <a href={COMPARISON.sources[0].url} rel="noopener">{COMPARISON.sources[0].name}</a> and
+        <a href={COMPARISON.sources[1].url} rel="noopener">{COMPARISON.sources[1].name}</a>, checked
+        {COMPARISON.checkedOnLabel}. Prices change — check their sites for current pricing. Sayzap prices
+        are in USD.
+      </p>
+      <p class="site-footer__legal">
+        © {year} Sayzap · Version {RELEASE.version} · OpenAI Whisper (MIT) · whisper.cpp (MIT) · Qwen3.5 (Apache-2.0)
+      </p>
+    </div>
+  </div>
+  <div class="site-footer__giant" aria-hidden="true">sayzap</div>
+</footer>
+
+<style>
+  .site-footer {
+    position: relative;
+    overflow: hidden;
+    padding-top: clamp(56px, 8vw, 96px);
+    border-top: 2px solid var(--ink);
+  }
+  .site-footer__grid {
+    display: grid;
+    gap: 36px 24px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .site-footer__brand {
+    grid-column: 1 / -1;
+    display: grid;
+    gap: 12px;
+    align-content: start;
+  }
+  .site-footer__home {
+    display: inline-flex;
+    width: fit-content;
+    text-decoration: none;
+    color: var(--text);
+    border-radius: 12px;
+  }
+  .site-footer__tag {
+    font-size: 1.5rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+  }
+  .site-footer__made {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    color: var(--text-2);
+  }
+  .site-footer__col h2 {
+    color: var(--text-2);
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .site-footer__draft {
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--zap);
+    color: var(--ink);
+    font-size: 0.65rem;
+  }
+  .site-footer__col ul {
+    display: grid;
+    gap: 2px;
+  }
+  .site-footer__col a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    color: var(--text);
+    text-decoration: none;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .site-footer__col a:hover {
+    color: var(--zap);
+    text-decoration: underline;
+  }
+  .site-footer__notes {
+    display: grid;
+    gap: 10px;
+    margin-top: 48px;
+    padding-top: 24px;
+    border-top: 1px solid var(--line-soft);
+    font-size: 0.875rem;
+    color: var(--text-2);
+    max-width: 900px;
+  }
+  .site-footer__notes strong {
+    color: var(--text);
+  }
+  .site-footer__legal {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+  }
+  .site-footer__giant {
+    margin-top: 32px;
+    font-weight: 800;
+    font-size: clamp(5.5rem, 27vw, 24rem);
+    line-height: 0.72;
+    letter-spacing: -0.07em;
+    text-align: center;
+    white-space: nowrap;
+    background: var(--grad-wave);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+    opacity: 0.9;
+    user-select: none;
+    transform: translateY(14%);
+  }
+  @media (min-width: 760px) {
+    .site-footer__grid {
+      grid-template-columns: 1.6fr repeat(3, minmax(0, 1fr));
+    }
+    .site-footer__brand {
+      grid-column: auto;
+    }
+  }
+</style>

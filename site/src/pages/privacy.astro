@@ -1,0 +1,151 @@
+---
+import Legal from '../layouts/Legal.astro';
+import { SITE } from '../config';
+
+const placeholders = [
+  '[Company legal name]',
+  '[Registered address]',
+  '[Effective date]',
+  '[Email provider]',
+  '[License service host]',
+  '[Retention period]',
+  '[Minimum age]',
+  '[Transfer safeguards]',
+  `${SITE.supportEmail} (placeholder address)`,
+];
+---
+
+<Legal
+  title="Privacy policy"
+  kicker="Legal"
+  description="How Sayzap and this website handle your data: on-device dictation, no account, no telemetry, and the minimum needed to deliver your license."
+  {placeholders}
+>
+  <p>
+    Sayzap is made by <span class="placeholder">[Company legal name]</span>, <span class="placeholder">[Registered address]</span>
+    (“we”, “us”). This policy covers the Sayzap desktop app, this website, and the service that delivers license keys.
+    Contact: <a href={`mailto:${SITE.supportEmail}`}>{SITE.supportEmail}</a>.
+  </p>
+
+  <h2>The short version</h2>
+  <ul>
+    <li><strong>The app has no account, no telemetry and no analytics.</strong> Your audio and text never leave your computer.</li>
+    <li>
+      <strong>The app makes only two kinds of network request:</strong> model downloads from Hugging Face, and an optional
+      update check against GitHub Releases that you can switch off.
+    </li>
+    <li><strong>This website sets no cookies and runs no analytics.</strong> It loads Stripe.js only on the checkout page.</li>
+    <li>
+      <strong>When you buy,</strong> we keep your email address, a license ID and the Stripe payment ID — so we can
+      deliver your key and help you recover it. Stripe processes the payment; we never see your card details.
+    </li>
+  </ul>
+
+  <h2>1. The Sayzap app</h2>
+  <h3>Dictation happens on your device</h3>
+  <p>
+    Speech-to-text (OpenAI Whisper models running locally via whisper.cpp) and text cleanup (a small local language model)
+    run entirely on your computer. Your audio and the resulting text are not sent to us or to anyone else.
+  </p>
+  <h3>History</h3>
+  <p>
+    Sayzap can keep a searchable history of your dictations. It is stored only on your computer, we can’t access it, and
+    you can turn it off or have it cleared automatically.
+  </p>
+  <h3>Network requests</h3>
+  <p>Sayzap contacts the internet in exactly two situations:</p>
+  <ul>
+    <li>
+      <strong>Model downloads (Hugging Face).</strong> On first run, and whenever you choose a different model, Sayzap
+      downloads model files from Hugging Face and verifies their checksums. Like any web server, Hugging Face receives
+      standard request information such as your IP address and the file requested, and handles it under its own privacy
+      policy.
+    </li>
+    <li>
+      <strong>Update check (GitHub Releases) — optional.</strong> Sayzap can check GitHub Releases for a newer version.
+      GitHub receives standard request information such as your IP address. You can switch this off in the app.
+    </li>
+  </ul>
+  <p>There is no telemetry, no crash or usage reporting, no analytics and no advertising identifier.</p>
+  <h3>License activation</h3>
+  <p>
+    Activation is offline: your license key is verified on your computer, and activating sends nothing anywhere. Note that
+    your key contains the email address you bought with (that’s part of how it can be verified offline), so anyone you
+    share your key with can see that address.
+  </p>
+
+  <h2>2. This website</h2>
+  <ul>
+    <li><strong>No cookies, no analytics, no tracking.</strong> Fonts are self-hosted; there are no third-party embeds.</li>
+    <li>
+      <strong>Hosting.</strong> The site is hosted on GitHub Pages. GitHub may log technical information such as IP
+      addresses for security and operations, as described in GitHub’s privacy statement.
+    </li>
+    <li>
+      <strong>Your browser’s storage.</strong> If you pick a light or dark theme, that choice is saved in your browser’s
+      local storage. After checkout, the payment reference is kept in session storage for that tab so a refresh still
+      shows your key. Neither is sent to us.
+    </li>
+    <li>
+      <strong>Checkout.</strong> The checkout page — and only that page — loads Stripe.js from js.stripe.com to show the
+      secure payment form. Stripe may use cookies and collect device and usage information there for fraud prevention and
+      to operate the payment form, as described in Stripe’s privacy and cookie policies.
+    </li>
+    <li>
+      <strong>“Use my mic” in the demo.</strong> If you turn it on, your browser analyses your microphone’s volume levels
+      locally to animate the waveform. Nothing is recorded, stored or sent anywhere, and no speech recognition happens.
+    </li>
+  </ul>
+
+  <h2>3. Purchases and license keys</h2>
+  <h3>What we keep</h3>
+  <ul>
+    <li>The email address you enter at checkout.</li>
+    <li>A random license ID and the license key issued for your purchase.</li>
+    <li>The Stripe payment ID, when the purchase happened, and whether it was refunded.</li>
+  </ul>
+  <p>
+    Your card or other payment details are entered into Stripe’s form and go directly to Stripe. We never see or store
+    them.
+  </p>
+  <h3>Why</h3>
+  <p>
+    To issue and email your license key, to let you recover it later, to handle refunds and support, and to meet legal
+    and tax obligations. Where the GDPR or similar laws apply, our legal bases are performing our contract with you, our
+    legitimate interest in preventing fraud and providing support, and compliance with legal obligations.
+  </p>
+  <h3>Who processes it</h3>
+  <ul>
+    <li><strong>Stripe</strong> processes payments under Stripe’s own privacy policy.</li>
+    <li><strong><span class="placeholder">[Email provider]</span></strong> delivers the emails containing your key.</li>
+    <li>
+      <strong><span class="placeholder">[License service host]</span></strong> hosts the small service that issues and
+      stores license records.
+    </li>
+  </ul>
+  <p>We don’t sell or rent personal data, and we don’t share it with anyone else unless the law requires it.</p>
+  <h3>How long</h3>
+  <p>
+    We keep purchase records for <span class="placeholder">[Retention period]</span> so we can help you recover your key,
+    and longer where tax or accounting law requires.
+  </p>
+
+  <h2>4. Your rights</h2>
+  <p>
+    Depending on where you live, you may have the right to access, correct, delete or export your personal data, or to
+    object to how we use it. Email <a href={`mailto:${SITE.supportEmail}`}>{SITE.supportEmail}</a> from your purchase
+    address. If we delete your purchase record, we can no longer recover your key for you — but the key itself keeps
+    working, because it’s verified offline. You can also complain to your local data protection authority.
+  </p>
+
+  <h2>5. Children</h2>
+  <p>Sayzap isn’t directed at children under <span class="placeholder">[Minimum age]</span>, and we don’t knowingly sell to them.</p>
+
+  <h2>6. International transfers</h2>
+  <p>
+    Our service providers may process data in other countries. <span class="placeholder">[Transfer safeguards]</span>
+  </p>
+
+  <h2>7. Changes</h2>
+  <p>If this policy changes, we’ll update it here and change the effective date at the top.</p>
+</Legal>

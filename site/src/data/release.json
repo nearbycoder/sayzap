@@ -1,0 +1,14 @@
+{
+  "version": "1.0.0-beta.1",
+  "tag": "v1.0.0-beta.1",
+  "date": "2026-12-01",
+  "prerelease": true,
+  "repo": "nearbycoder/sayzap-site",
+  "assets": [
+    { "os": "macos", "label": "macOS (Apple silicon & Intel)", "file": "Sayzap-macOS-universal.dmg", "size": 0, "sha256": "" },
+    { "os": "windows", "label": "Windows installer", "file": "Sayzap-Windows-x64-Setup.exe", "size": 0, "sha256": "" },
+    { "os": "windows", "label": "Windows portable (.zip)", "file": "Sayzap-Windows-x64-portable.zip", "size": 0, "sha256": "" },
+    { "os": "linux", "label": "AppImage", "file": "Sayzap-Linux-x86_64.AppImage", "size": 0, "sha256": "" },
+    { "os": "linux", "label": "Debian/Ubuntu (.deb)", "file": "Sayzap-Linux-amd64.deb", "size": 0, "sha256": "" }
+  ]
+}

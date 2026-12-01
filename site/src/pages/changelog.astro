@@ -1,0 +1,172 @@
+---
+import Base from '../layouts/Base.astro';
+import changelog from '../data/changelog.json';
+import { RELEASE } from '../config';
+import { url } from '../lib/url';
+import { formatDate } from '../lib/format';
+
+interface Entry {
+  version: string;
+  date: string;
+  prerelease?: boolean;
+  title?: string;
+  summary?: string;
+  changes: Partial<Record<'added' | 'changed' | 'fixed' | 'removed' | 'security' | 'known', string[]>>;
+}
+const SECTIONS: { key: keyof Entry['changes']; label: string; tone: string }[] = [
+  { key: 'added', label: 'New', tone: 'var(--mint)' },
+  { key: 'changed', label: 'Changed', tone: 'var(--volt)' },
+  { key: 'fixed', label: 'Fixed', tone: 'var(--zap)' },
+  { key: 'removed', label: 'Removed', tone: 'var(--pop)' },
+  { key: 'security', label: 'Security', tone: 'var(--tangerine)' },
+  { key: 'known', label: 'Known issues', tone: 'var(--tangerine)' },
+];
+const entries = changelog.entries as Entry[];
+const slug = (v: string) => `v${v.replace(/[^a-z0-9]+/gi, '-')}`;
+---
+
+<Base title="Changelog" description="Every Sayzap release, newest first: new features, changes, fixes and known issues.">
+  <section class="cl-hero">
+    <div class="wrap wrap--narrow">
+      <p class="eyebrow">Changelog</p>
+      <h1 class="cl-title">What’s new <span class="grad-text">in Sayzap.</span></h1>
+      <p class="lede">
+        Every 1.x update is included with your license. Latest: <strong>v{RELEASE.version}</strong>.
+        <a href={url('download/')}>Download it</a>.
+      </p>
+    </div>
+  </section>
+
+  <section class="section cl" aria-label="Releases">
+    <div class="wrap wrap--narrow">
+      <ol class="cl__list" role="list">
+        {
+          entries.map((e) => (
+            <li class="rel" id={slug(e.version)}>
+              <header class="rel__head">
+                <h2 class="rel__v">
+                  <a href={`#${slug(e.version)}`}>v{e.version}</a>
+                </h2>
+                <p class="rel__meta mono">
+                  <time datetime={e.date}>{formatDate(e.date)}</time>
+                  {e.prerelease && <span class="chip chip--zap">pre-release</span>}
+                </p>
+              </header>
+              {e.title && <p class="rel__title">{e.title}</p>}
+              {e.summary && <p class="rel__sum">{e.summary}</p>}
+              {SECTIONS.filter((s) => e.changes[s.key]?.length).map((s) => (
+                <div class="rel__sec" style={`--tone:${s.tone}`}>
+                  <h3 class="rel__sech label">{s.label}</h3>
+                  <ul>
+                    {e.changes[s.key]!.map((item) => (
+                      <li>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </li>
+          ))
+        }
+      </ol>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .cl-hero {
+    padding-block: clamp(36px, 6vw, 84px) 0;
+  }
+  .cl-hero .wrap {
+    display: grid;
+    gap: 18px;
+  }
+  .cl-title {
+    font-size: clamp(2.8rem, 1.6rem + 5vw, 5.2rem);
+    line-height: 0.92;
+    letter-spacing: -0.05em;
+  }
+  .cl__list {
+    position: relative;
+    display: grid;
+    gap: 40px;
+    padding-left: 28px;
+    border-left: 3px dashed var(--line-mid);
+  }
+  .rel {
+    position: relative;
+    display: grid;
+    gap: 14px;
+    scroll-margin-top: 96px;
+  }
+  .rel::before {
+    content: '';
+    position: absolute;
+    left: -40px;
+    top: 10px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--zap);
+    border: 3px solid var(--ink);
+  }
+  .rel__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px 16px;
+  }
+  .rel__v {
+    font-size: clamp(1.8rem, 1.4rem + 1.6vw, 2.6rem);
+    letter-spacing: -0.04em;
+  }
+  .rel__v a {
+    color: var(--text);
+    text-decoration: none;
+  }
+  .rel__v a:hover {
+    color: var(--volt-ink);
+  }
+  .rel__meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.8125rem;
+    color: var(--text-2);
+  }
+  .rel__title {
+    font-size: 1.3rem;
+    font-weight: 750;
+    letter-spacing: -0.02em;
+  }
+  .rel__sum {
+    color: var(--text-2);
+  }
+  .rel__sec {
+    padding: 18px 20px;
+    border-radius: var(--radius);
+    background: var(--surface);
+    border: 2px solid var(--card-border);
+  }
+  .rel__sech {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .rel__sech::before {
+    content: '';
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    background: var(--tone);
+    box-shadow: 0 0 0 1.5px var(--ink);
+  }
+  .rel__sec ul {
+    display: grid;
+    gap: 8px;
+    padding-left: 1.2em;
+  }
+  .rel__sec li::marker {
+    color: var(--volt-ink);
+  }
+</style>

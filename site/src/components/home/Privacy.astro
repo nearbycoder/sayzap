@@ -1,0 +1,224 @@
+---
+import SectionHead from '../SectionHead.astro';
+import { url } from '../../lib/url';
+---
+
+<section class="section privacy theme-dark themed" aria-labelledby="privacy-title" id="privacy">
+  <div class="privacy__bg" aria-hidden="true"></div>
+  <div class="wrap privacy__grid">
+    <div class="privacy__copy">
+      <SectionHead id="privacy-title" index="05" kicker="Privacy">
+        <Fragment slot="title">Your voice never leaves <span class="grad-text">your machine.</span></Fragment>
+        Speech-to-text and cleanup both run on your computer. No account to create, nothing phoning home.
+      </SectionHead>
+      <ul class="promises" role="list">
+        <li><strong>No account.</strong> Download, run, talk.</li>
+        <li><strong>No telemetry, no analytics.</strong> We don’t track how you use Sayzap.</li>
+        <li><strong>Audio and text stay put.</strong> What you say is transcribed and cleaned up locally.</li>
+        <li><strong>Local history, your rules.</strong> Stored on your machine. Turn it off or auto-clear it.</li>
+        <li><strong>Offline activation.</strong> Your license key is checked on your machine — no server involved.</li>
+      </ul>
+    </div>
+
+    <div class="netlog">
+      <p class="netlog__head">
+        <span class="label">Every network request Sayzap makes</span>
+        <span class="netlog__count mono">2 total</span>
+      </p>
+      <ol class="netlog__list" role="list">
+        <li class="req">
+          <span class="req__n mono" aria-hidden="true">01</span>
+          <div class="req__body">
+            <p class="req__host mono">Hugging Face <span class="req__verb">· model download</span></p>
+            <p class="req__when">On first run, or when you choose a different model. Every file is checksum-verified.</p>
+          </div>
+          <span class="req__tag req__tag--need">as needed</span>
+        </li>
+        <li class="req">
+          <span class="req__n mono" aria-hidden="true">02</span>
+          <div class="req__body">
+            <p class="req__host mono">GitHub Releases <span class="req__verb">· update check</span></p>
+            <p class="req__when">Looks for a newer version. Optional — you can switch it off.</p>
+          </div>
+          <span class="req__tag">optional</span>
+        </li>
+      </ol>
+      <p class="netlog__end mono">
+        <span class="netlog__ok" aria-hidden="true">✓</span> That’s the whole list. No audio, no text, no usage stats.
+      </p>
+    </div>
+  </div>
+  <div class="wrap">
+    <p class="privacy__site">
+      <strong>And this website?</strong> No cookies, no analytics, self-hosted fonts. Stripe.js loads only on the
+      <a href={url('buy/')}>checkout page</a>. Read the <a href={url('privacy/')}>privacy policy</a>.
+    </p>
+  </div>
+</section>
+
+<style>
+  .privacy {
+    overflow: hidden;
+    border-block: 2px solid var(--ink);
+  }
+  .privacy__bg {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(45% 60% at 100% 0%, rgb(124 92 255 / 0.35), transparent 70%),
+      radial-gradient(40% 50% at 0% 100%, rgb(46 230 166 / 0.18), transparent 70%);
+    pointer-events: none;
+  }
+  .privacy__grid {
+    position: relative;
+    display: grid;
+    gap: 40px;
+    align-items: start;
+  }
+  .promises {
+    display: grid;
+    gap: 14px;
+  }
+  .promises li {
+    position: relative;
+    padding-left: 34px;
+    color: var(--text-2);
+  }
+  .promises li::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0.2em;
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    background:
+      no-repeat center / 12px
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.3 4.8 9 10 3' fill='none' stroke='%230F0E14' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
+      var(--mint);
+  }
+  .promises strong {
+    color: var(--text);
+  }
+
+  .netlog {
+    position: relative;
+    padding: clamp(20px, 3vw, 30px);
+    border-radius: var(--radius-lg);
+    background: #16141f;
+    border: 2px solid #4a4462;
+    box-shadow: 6px 6px 0 var(--mint);
+    font-size: 0.9375rem;
+  }
+  .netlog__head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding-bottom: 14px;
+    border-bottom: 1.5px dashed var(--line-mid);
+    color: var(--text-2);
+  }
+  .netlog__count {
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--mint);
+    color: var(--ink);
+    font-size: 0.75rem;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .netlog__list {
+    display: grid;
+  }
+  .req {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 6px 14px;
+    padding: 18px 0;
+    border-bottom: 1.5px dashed var(--line-mid);
+  }
+  .req__n {
+    font-size: 0.8125rem;
+    color: var(--zap);
+    padding-top: 2px;
+  }
+  .req__host {
+    font-weight: 700;
+    color: var(--text);
+  }
+  .req__verb {
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .req__when {
+    margin-top: 4px;
+    color: var(--text-2);
+  }
+  .req__tag {
+    grid-column: 2;
+    justify-self: start;
+    padding: 2px 9px;
+    border-radius: 999px;
+    border: 1.5px solid var(--line-mid);
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-2);
+  }
+  .req__tag--need {
+    border-color: var(--zap);
+    color: var(--zap);
+  }
+  .netlog__end {
+    padding-top: 16px;
+    font-size: 0.875rem;
+    color: var(--mint);
+  }
+  .netlog__ok {
+    display: inline-grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: var(--mint);
+    color: var(--ink);
+    font-size: 0.75rem;
+  }
+  .privacy__site {
+    position: relative;
+    margin-top: clamp(36px, 5vw, 56px);
+    padding: 16px 20px;
+    border-radius: var(--radius);
+    border: 1.5px solid var(--line-mid);
+    color: var(--text-2);
+    font-size: 0.9375rem;
+  }
+  .privacy__site strong {
+    color: var(--text);
+  }
+
+  @media (min-width: 640px) {
+    .req {
+      grid-template-columns: auto 1fr auto;
+    }
+    .req__tag {
+      grid-column: 3;
+      grid-row: 1;
+      align-self: start;
+    }
+  }
+  @media (min-width: 980px) {
+    .privacy__grid {
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+      gap: 56px;
+    }
+    .netlog {
+      margin-top: 64px;
+      transform: rotate(1deg);
+    }
+  }
+</style>

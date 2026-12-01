@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Sayzap</title>
+  <defs>
+    <linearGradient id="bg" x1="0.08" y1="0.04" x2="0.92" y2="0.98">
+      <stop offset="0" stop-color="#7C5CFF"/>
+      <stop offset="0.58" stop-color="#C14BE6"/>
+      <stop offset="1" stop-color="#FF4D8D"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.42" r="0.6">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#glow)"/>
+  <g fill="#FFFFFF">
+    <rect x="236" y="436" width="64" height="152" rx="32"/>
+    <rect x="340" y="352" width="64" height="320" rx="32"/>
+    <rect x="620" y="352" width="64" height="320" rx="32"/>
+    <rect x="724" y="436" width="64" height="152" rx="32"/>
+  </g>
+  <path d="M571 250 L433 538 L506 538 L455 774 L595 474 L520 474 Z" fill="#FFD23F" stroke="#FFD23F" stroke-width="22" stroke-linejoin="round"/>
+</svg>

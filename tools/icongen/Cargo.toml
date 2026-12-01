@@ -1,0 +1,10 @@
+[package]
+name = "sayzap-icongen"
+description = "Developer tool: rasterizes the Sayzap mark into app/tray icon PNGs, .ico and the .icns iconset"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+png = "0.17"

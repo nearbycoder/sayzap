@@ -1,0 +1,547 @@
+---
+import Base from '../layouts/Base.astro';
+import { RELEASE, SITE, PRICE } from '../config';
+import { url } from '../lib/url';
+import { formatBytes, formatDate } from '../lib/format';
+
+type OsId = 'macos' | 'windows' | 'linux';
+const OSES: { id: OsId; name: string; req: string }[] = [
+  { id: 'macos', name: 'macOS', req: 'macOS 13 or later · Apple silicon & Intel' },
+  { id: 'windows', name: 'Windows', req: 'Windows 10 & 11 · x64' },
+  { id: 'linux', name: 'Linux', req: 'x64 · X11 & Wayland' },
+];
+const dl = (file: string) => `https://github.com/${RELEASE.repo}/releases/download/${RELEASE.tag}/${file}`;
+const releasePage = `https://github.com/${RELEASE.repo}/releases/tag/${RELEASE.tag}`;
+const assetsFor = (os: OsId) => RELEASE.assets.filter((a) => a.os === os);
+const primary = Object.fromEntries(
+  OSES.map((o) => {
+    const a = assetsFor(o.id)[0];
+    return [o.id, a ? { href: dl(a.file), file: a.file } : null];
+  }),
+);
+---
+
+<Base
+  title="Download"
+  description={`Download Sayzap ${RELEASE.version} for macOS, Windows or Linux. Free 14-day trial, then 5 free minutes a day. No account needed.`}
+>
+  <section class="dl-hero">
+    <div class="wrap">
+      <p class="eyebrow">
+        Download · v{RELEASE.version} · {formatDate(RELEASE.date)}{RELEASE.prerelease && ' · pre-release'}
+      </p>
+      <h1 class="dl-title">Get Sayzap.<br /><span class="grad-text">Free for {SITE.trialDays} days.</span></h1>
+      <p class="lede">
+        Full trial with everything included, then {SITE.freeMinutesPerDay} minutes of dictation a day — free, forever. No
+        account, no card.
+      </p>
+      <div class="dl-cta" data-dl-cta>
+        <a class="btn btn--zap btn--lg" href="#downloads" data-dl-primary data-primary-links={JSON.stringify(primary)}>
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"
+            ><path
+              d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"></path></svg
+          >
+          <span data-dl-primary-label>Choose your system</span>
+        </a>
+        <p class="dl-detect mono" data-dl-detect role="status"></p>
+      </div>
+      {
+        RELEASE.prerelease && (
+          <div class="banner dl-pre" role="note">
+            <span aria-hidden="true">⚡</span>
+            <p>
+              <strong>Pre-release.</strong> These builds aren’t code-signed yet, so macOS and Windows will warn you the
+              first time you open Sayzap. That’s expected — <a href="#first-launch">here’s the 20-second fix</a>.
+            </p>
+          </div>
+        )
+      }
+    </div>
+  </section>
+
+  <section id="downloads" class="section dl-list" aria-labelledby="downloads-title">
+    <div class="wrap">
+      <h2 id="downloads-title" class="h2 sr-only">Downloads</h2>
+      <div class="os-cards">
+        {
+          OSES.map((os) => (
+            <article class="os-card" id={os.id} data-os={os.id} aria-labelledby={`${os.id}-title`}>
+              <header class="os-card__head">
+                <h3 id={`${os.id}-title`} class="os-card__name">
+                  {os.name}
+                </h3>
+                <span class="os-card__you mono" data-you hidden>
+                  Your system
+                </span>
+              </header>
+              <p class="os-card__req mono">{os.req}</p>
+              <ul class="assets" role="list">
+                {assetsFor(os.id).map((a) => (
+                  <li class="asset">
+                    <div class="asset__top">
+                      <p class="asset__label">{a.label}</p>
+                      <p class="asset__file mono">{a.file}</p>
+                    </div>
+                    <dl class="asset__meta mono">
+                      <div>
+                        <dt>Size</dt>
+                        <dd>{formatBytes(a.size) || '—'}</dd>
+                      </div>
+                      <div class="asset__sha">
+                        <dt>SHA-256</dt>
+                        <dd>
+                          {a.sha256 ? (
+                            <>
+                              <code data-sha>{a.sha256}</code>
+                              <button type="button" class="copy" data-copy={a.sha256} aria-label={`Copy SHA-256 for ${a.file}`}>
+                                Copy
+                              </button>
+                            </>
+                          ) : (
+                            <span class="muted">published with the release</span>
+                          )}
+                        </dd>
+                      </div>
+                    </dl>
+                    <a class="btn btn--sm btn--block asset__btn" href={dl(a.file)} aria-label={`Download ${a.label} (${a.file})`}>
+                      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                      Download
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </article>
+          ))
+        }
+      </div>
+      <p class="dl-more">
+        Version {RELEASE.version} ({RELEASE.tag}), released {formatDate(RELEASE.date)}.
+        <a href={url('changelog/')}>What’s new</a> · <a href={releasePage} rel="noopener">Release on GitHub</a> ·
+        <a href={`https://github.com/${RELEASE.repo}/releases`} rel="noopener">All releases</a>
+      </p>
+    </div>
+  </section>
+
+  <section id="first-launch" class="section section--alt" aria-labelledby="first-launch-title">
+    <div class="wrap">
+      <header class="section-head">
+        <p class="eyebrow">First launch</p>
+        <h2 id="first-launch-title" class="h2">“Unidentified developer”? <span class="grad-text">That’s us.</span></h2>
+        <p class="lede">
+          Pre-release builds aren’t code-signed or notarized yet, so your OS plays it safe the first time. Here’s how to
+          tell it Sayzap is fine. You only do this once.
+        </p>
+      </header>
+      <div class="howto">
+        <article class="howto__card card">
+          <h3 class="h3">macOS</h3>
+          <p class="howto__msg mono">“Sayzap” can’t be opened because Apple cannot check it for malicious software.</p>
+          <ol>
+            <li>Open the <code>.dmg</code> and drag <strong>Sayzap</strong> into <strong>Applications</strong>.</li>
+            <li>
+              <strong>macOS 13–14:</strong> in Applications, right-click (or Control-click) Sayzap › <strong>Open</strong>,
+              then click <strong>Open</strong> again.
+            </li>
+            <li>
+              <strong>macOS 15 and later</strong> (or if there’s no Open button): try opening Sayzap once, then go to
+              <strong>System Settings › Privacy &amp; Security</strong>, scroll down and click
+              <strong>Open Anyway</strong> next to the Sayzap message.
+            </li>
+            <li>The first-run guide then asks for microphone and Accessibility access.</li>
+          </ol>
+        </article>
+        <article class="howto__card card">
+          <h3 class="h3">Windows</h3>
+          <p class="howto__msg mono">Windows protected your PC — Microsoft Defender SmartScreen prevented an unrecognized app from starting.</p>
+          <ol>
+            <li>Run <code>Sayzap-Windows-x64-Setup.exe</code> — or unzip the portable build and run Sayzap from that folder.</li>
+            <li>When SmartScreen appears, click <strong>More info</strong>.</li>
+            <li>Click <strong>Run anyway</strong>.</li>
+            <li>The first-run guide then checks your microphone.</li>
+          </ol>
+        </article>
+        <article class="howto__card card">
+          <h3 class="h3">Linux</h3>
+          <p class="howto__msg mono">AppImage: make it executable, then run it.</p>
+          <pre><code>chmod +x Sayzap-Linux-x86_64.AppImage
+./Sayzap-Linux-x86_64.AppImage</code></pre>
+          <p>Debian / Ubuntu:</p>
+          <pre><code>sudo apt install ./Sayzap-Linux-amd64.deb</code></pre>
+          <p class="small muted">
+            Most AppImages need FUSE 2 — if it won’t start, install your distro’s <code>libfuse2</code> package.
+          </p>
+          <h4 class="howto__sub">Wayland</h4>
+          <p class="small muted">
+            Sayzap supports X11 and Wayland. Wayland is stricter about global hotkeys and apps typing into other apps, so
+            the details vary by desktop (GNOME, KDE Plasma, Sway…). If an app won’t accept typed text, Sayzap pastes it
+            instead and restores your clipboard.
+          </p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="verify" class="section" aria-labelledby="verify-title">
+    <div class="wrap wrap--narrow">
+      <header class="section-head">
+        <p class="eyebrow">Optional</p>
+        <h2 id="verify-title" class="h2">Verify your download</h2>
+        <p class="lede">Compare the output with the SHA-256 listed next to the file above.</p>
+      </header>
+      <dl class="verify">
+        <div><dt>macOS</dt><dd><pre><code>shasum -a 256 Sayzap-macOS-universal.dmg</code></pre></dd></div>
+        <div>
+          <dt>Windows (PowerShell)</dt>
+          <dd><pre><code>Get-FileHash .\Sayzap-Windows-x64-Setup.exe -Algorithm SHA256</code></pre></dd>
+        </div>
+        <div><dt>Linux</dt><dd><pre><code>sha256sum Sayzap-Linux-x86_64.AppImage</code></pre></dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section id="requirements" class="section section--alt" aria-labelledby="req-title">
+    <div class="wrap">
+      <header class="section-head">
+        <p class="eyebrow">System requirements</p>
+        <h2 id="req-title" class="h2">Runs on what you’ve got.</h2>
+      </header>
+      <div class="req-wrap" role="region" aria-labelledby="req-title" tabindex="0">
+        <table class="req">
+          <thead>
+            <tr>
+              <th scope="col"><span class="sr-only">Requirement</span></th>
+              <th scope="col">macOS</th>
+              <th scope="col">Windows</th>
+              <th scope="col">Linux</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">System</th><td>macOS 13 or later</td><td>Windows 10 or 11 (64-bit)</td><td>x64, X11 or Wayland</td></tr>
+            <tr><th scope="row">Processor</th><td>Apple silicon or Intel</td><td>x64</td><td>x64</td></tr>
+            <tr><th scope="row">GPU acceleration</th><td>Metal</td><td>Vulkan (CPU fallback)</td><td>Vulkan (CPU fallback)</td></tr>
+            <tr><th scope="row">Package</th><td>Universal .dmg</td><td>Installer or portable .zip</td><td>AppImage or .deb</td></tr>
+            <tr><th scope="row">Download</th><td colspan="3">≈25–40 MB app, plus a speech model of ≈60 MB–1.9 GB on first run</td></tr>
+            <tr><th scope="row">Permissions</th><td>Microphone &amp; Accessibility</td><td>Microphone</td><td>Microphone</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="dl-after">
+        <p>
+          <strong>Hooked after the trial?</strong> One license, {SITE.seats} of your computers, any mix of OSes.
+        </p>
+        <a class="btn btn--zap" href={url('buy/')}>Buy — {PRICE.launchLabel}</a>
+      </div>
+    </div>
+  </section>
+</Base>
+
+<script>
+  type OsId = 'macos' | 'windows' | 'linux';
+  const NAMES: Record<OsId, string> = { macos: 'macOS', windows: 'Windows', linux: 'Linux' };
+
+  function detect(): OsId | 'mobile' | null {
+    const nav = navigator as Navigator & { userAgentData?: { platform?: string; mobile?: boolean } };
+    const ua = navigator.userAgent.toLowerCase();
+    const platform = (nav.userAgentData?.platform || navigator.platform || '').toLowerCase();
+    if (nav.userAgentData?.mobile || /android|iphone|ipad|ipod/.test(ua)) return 'mobile';
+    if (platform.includes('mac') || ua.includes('macintosh')) return navigator.maxTouchPoints > 1 ? 'mobile' : 'macos';
+    if (platform.includes('win') || ua.includes('windows')) return 'windows';
+    if (ua.includes('cros')) return null;
+    if (platform.includes('linux') || ua.includes('linux') || platform.includes('x11')) return 'linux';
+    return null;
+  }
+
+  const os = detect();
+  const primary = document.querySelector<HTMLAnchorElement>('[data-dl-primary]');
+  const label = document.querySelector<HTMLElement>('[data-dl-primary-label]');
+  const note = document.querySelector<HTMLElement>('[data-dl-detect]');
+  const links = JSON.parse(primary?.dataset.primaryLinks || '{}') as Record<OsId, { href: string; file: string } | null>;
+
+  if (os === 'mobile') {
+    if (note) note.textContent = 'Sayzap is a desktop app — open this page on your Windows, Mac or Linux computer.';
+  } else if (os && primary && label) {
+    const card = document.getElementById(os);
+    card?.setAttribute('data-detected', '');
+    card?.querySelector('[data-you]')?.removeAttribute('hidden');
+    const link = links[os];
+    if (link) {
+      primary.href = link.href;
+      label.textContent = `Download for ${NAMES[os]}`;
+      if (note) note.textContent = `${link.file} · not on ${NAMES[os]}? Pick yours below.`;
+    }
+  }
+
+  document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(b.dataset.copy || '');
+        b.textContent = 'Copied ✓';
+      } catch {
+        b.textContent = 'Select & copy';
+      }
+      setTimeout(() => (b.textContent = 'Copy'), 1800);
+    }),
+  );
+</script>
+
+<style>
+  .dl-hero {
+    padding-block: clamp(36px, 6vw, 84px) clamp(24px, 4vw, 48px);
+  }
+  .dl-hero .wrap {
+    display: grid;
+    gap: 20px;
+    justify-items: start;
+  }
+  .dl-title {
+    font-size: clamp(2.8rem, 1.5rem + 5.4vw, 5.6rem);
+    line-height: 0.92;
+    letter-spacing: -0.05em;
+  }
+  .dl-cta {
+    display: grid;
+    gap: 10px;
+    justify-items: start;
+  }
+  .dl-detect {
+    font-size: 0.8125rem;
+    color: var(--text-2);
+    min-height: 1.2em;
+    overflow-wrap: anywhere;
+  }
+  .dl-pre {
+    max-width: 760px;
+  }
+  .dl-list {
+    padding-top: 12px;
+  }
+  .os-cards {
+    display: grid;
+    gap: 20px;
+  }
+  .os-card {
+    display: grid;
+    gap: 12px;
+    align-content: start;
+    padding: clamp(20px, 2.6vw, 28px);
+    border: 2px solid var(--card-border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    scroll-margin-top: 96px;
+  }
+  .os-card[data-detected] {
+    box-shadow: var(--shadow-hard-lg);
+    border-color: var(--ink);
+    outline: 3px solid var(--zap);
+    outline-offset: -8px;
+  }
+  .os-card__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .os-card__name {
+    font-size: 2rem;
+    letter-spacing: -0.04em;
+  }
+  .os-card__you {
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--zap);
+    color: var(--ink);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .os-card__req {
+    font-size: 0.8125rem;
+    color: var(--text-2);
+  }
+  .assets {
+    display: grid;
+    gap: 12px;
+  }
+  .asset {
+    display: grid;
+    gap: 10px;
+    padding: 14px;
+    border-radius: var(--radius);
+    background: var(--surface-2);
+    border: 1.5px solid var(--line-soft);
+  }
+  .asset__top {
+    display: grid;
+    gap: 2px;
+  }
+  .asset__label {
+    font-weight: 750;
+  }
+  .asset__file {
+    font-size: 0.75rem;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .asset__btn {
+    margin-top: 2px;
+  }
+  .os-card[data-detected] .asset:first-child .asset__btn {
+    --btn-bg: var(--zap);
+    --btn-fg: var(--ink);
+    --btn-border: var(--ink);
+  }
+  .asset__meta {
+    display: grid;
+    gap: 4px;
+    font-size: 0.75rem;
+  }
+  .asset__meta div {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    min-width: 0;
+  }
+  .asset__meta dt {
+    flex: none;
+    min-width: 7ch;
+    color: var(--text-2);
+  }
+  .asset__meta dd {
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .asset__meta code {
+    font-size: 0.7rem;
+    word-break: break-all;
+  }
+  .copy {
+    padding: 2px 8px;
+    border-radius: 8px;
+    border: 1.5px solid var(--line-mid);
+    background: var(--surface);
+    font-size: 0.7rem;
+    font-weight: 700;
+  }
+  .dl-more {
+    margin-top: 22px;
+    font-size: 0.9375rem;
+    color: var(--text-2);
+  }
+
+  .howto {
+    display: grid;
+    gap: 20px;
+  }
+  .howto__card {
+    display: grid;
+    gap: 12px;
+    align-content: start;
+  }
+  .howto__card ol {
+    display: grid;
+    gap: 8px;
+    padding-left: 1.3em;
+    color: var(--text-2);
+  }
+  .howto__card ol strong {
+    color: var(--text);
+  }
+  .howto__card li::marker {
+    font-family: var(--font-mono);
+    font-weight: 700;
+    color: var(--volt-ink);
+  }
+  .howto__msg {
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--surface-2);
+    border-left: 4px solid var(--tangerine);
+    font-size: 0.78rem;
+    color: var(--text-2);
+  }
+  .howto__sub {
+    font-size: 1.05rem;
+    letter-spacing: -0.01em;
+    margin-top: 6px;
+  }
+  pre {
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--ink);
+    color: var(--paper);
+    font-size: 0.8rem;
+    line-height: 1.6;
+    overflow-x: auto;
+    border: 1.5px solid var(--line-mid);
+  }
+  .verify {
+    display: grid;
+    gap: 16px;
+  }
+  .verify dt {
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+  .req-wrap {
+    overflow-x: auto;
+    border: 2px solid var(--card-border);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+  .req {
+    width: 100%;
+    min-width: 560px;
+    border-collapse: collapse;
+    font-size: 0.9375rem;
+  }
+  .req th,
+  .req td {
+    padding: 13px 16px;
+    text-align: left;
+    vertical-align: top;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .req thead th {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-2);
+  }
+  .req tbody th {
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .req tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+  .dl-after {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 28px;
+    padding: 20px 24px;
+    border-radius: var(--radius-lg);
+    border: 2px dashed var(--line-mid);
+  }
+
+  @media (min-width: 900px) {
+    .os-cards {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .howto {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+</style>

@@ -1,0 +1,245 @@
+---
+import SectionHead from '../SectionHead.astro';
+---
+
+<section class="section how" aria-labelledby="how-title" id="how">
+  <div class="wrap">
+    <SectionHead id="how-title" index="01" kicker="How it works">
+      <Fragment slot="title">Hold. Speak. <span class="grad-text">Release.</span></Fragment>
+      No app to switch to, no box to paste from. Sayzap works in whatever app your cursor is in.
+    </SectionHead>
+
+    <ol class="steps" role="list">
+      <li class="step card">
+        <div class="step__vis step__vis--keys" aria-hidden="true">
+          <span class="cap cap--wide"><small>right</small>Alt</span>
+          <span class="or mono">or</span>
+          <span class="cap"><small>right</small>⌥</span>
+        </div>
+        <p class="step__n mono">01 · Hold</p>
+        <h3 class="h3">Hold the hotkey</h3>
+        <p class="muted">
+          Push-to-talk is <kbd>Right Alt</kbd> <span class="nw">(<kbd>Right ⌥ Option</kbd> on Mac).</span> Hands-free?
+          Tap <span class="nw"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd></span>
+          <span class="nw">(<kbd>⌃⌥Space</kbd>)</span> to start and stop.
+        </p>
+      </li>
+
+      <li class="step card">
+        <div class="step__vis" aria-hidden="true">
+          <span class="mini-hud">
+            <span class="mini-hud__badge"></span>
+            <span class="wavelet mini-hud__wave"><i></i><i></i><i></i><i></i><i></i></span>
+            <span class="wavelet mini-hud__wave"><i></i><i></i><i></i><i></i><i></i></span>
+            <span class="mini-hud__label mono">Listening</span>
+          </span>
+        </div>
+        <p class="step__n mono">02 · Speak</p>
+        <h3 class="h3">Talk like you talk</h3>
+        <p class="muted">
+          A floating mini-HUD shows a live waveform and never steals focus. Sayzap streams partial results as you go —
+          in any of 99 languages.
+        </p>
+      </li>
+
+      <li class="step card">
+        <div class="step__vis step__vis--text" aria-hidden="true">
+          <span class="fx-line">
+            <s>um</s> Ship it <s>tuesday no wait</s> Wednesday.<span class="fx-caret"></span>
+          </span>
+        </div>
+        <p class="step__n mono">03 · Release</p>
+        <h3 class="h3">Let go. Zap.</h3>
+        <p class="muted">
+          Clean, punctuated text is typed right at your cursor. If an app won’t take typed input, Sayzap pastes it — then
+          puts your clipboard back.
+        </p>
+      </li>
+    </ol>
+    <p class="how__note mono">Defaults shown — change them anytime. The app always shows your current keys.</p>
+  </div>
+</section>
+
+<style>
+  .steps {
+    display: grid;
+    gap: 22px;
+    counter-reset: step;
+  }
+  .step {
+    display: grid;
+    gap: 10px;
+    align-content: start;
+  }
+  .step:nth-child(1) {
+    --tint: var(--zap);
+  }
+  .step:nth-child(2) {
+    --tint: var(--volt);
+  }
+  .step:nth-child(3) {
+    --tint: var(--mint);
+  }
+  .step__vis {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    height: 132px;
+    margin-bottom: 8px;
+    border-radius: 18px;
+    background:
+      radial-gradient(80% 90% at 50% 100%, color-mix(in srgb, var(--tint) 45%, transparent), transparent 70%),
+      var(--surface-2);
+    border: 1.5px solid var(--line-soft);
+    overflow: hidden;
+  }
+  .step__n {
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--volt-ink);
+  }
+  .step kbd {
+    font-size: 0.78em;
+  }
+  .nw {
+    white-space: nowrap;
+  }
+
+  .cap {
+    display: inline-grid;
+    place-items: center;
+    align-content: center;
+    gap: 2px;
+    min-width: 64px;
+    height: 64px;
+    padding: 0 12px;
+    border: 2.5px solid var(--ink);
+    border-radius: 14px;
+    background: var(--paper);
+    color: var(--ink);
+    font-weight: 800;
+    font-size: 1.35rem;
+    line-height: 1;
+    box-shadow: 0 6px 0 var(--ink);
+    animation: press 2.4s var(--ease-out) infinite;
+  }
+  .cap small {
+    font-family: var(--font-mono);
+    font-size: 0.6rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #57526a;
+  }
+  .cap--wide {
+    min-width: 96px;
+  }
+  .cap + .or + .cap {
+    animation-delay: 1.2s;
+  }
+  .or {
+    font-size: 0.75rem;
+    color: var(--text-2);
+  }
+  @keyframes press {
+    0%,
+    100% {
+      transform: none;
+      box-shadow: 0 6px 0 var(--ink);
+    }
+    12%,
+    40% {
+      transform: translateY(5px);
+      box-shadow: 0 1px 0 var(--ink);
+      background: var(--zap);
+    }
+  }
+
+  .mini-hud {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    height: 46px;
+    padding: 0 16px 0 8px;
+    border-radius: 999px;
+    background: rgb(15 14 20 / 0.88);
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12);
+    color: #fbf8f3;
+  }
+  .mini-hud__badge {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #7c5cff, #c14be6 58%, #ff4d8d);
+  }
+  .mini-hud__wave {
+    height: 26px;
+  }
+  .mini-hud__wave + .mini-hud__wave :global(i) {
+    animation-delay: -0.3s;
+    animation-duration: 0.8s;
+  }
+  .mini-hud__label {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .step__vis--text {
+    padding: 0 16px;
+  }
+  .fx-line {
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .fx-line s {
+    color: var(--pop-ink);
+    text-decoration-color: var(--pop);
+    text-decoration-thickness: 2px;
+  }
+  .fx-caret {
+    display: inline-block;
+    width: 2px;
+    height: 1.1em;
+    margin-left: 2px;
+    vertical-align: -0.2em;
+    background: var(--volt);
+    animation: fxcaret 1.05s steps(1) infinite;
+  }
+  @keyframes fxcaret {
+    50% {
+      opacity: 0;
+    }
+  }
+  .how__note {
+    margin-top: 22px;
+    font-size: 0.8125rem;
+    color: var(--text-2);
+  }
+
+  @media (min-width: 860px) {
+    .steps {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .step:nth-child(2) {
+      transform: translateY(28px);
+    }
+    .step:nth-child(3) {
+      transform: translateY(56px);
+    }
+    .how__note {
+      margin-top: 84px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cap,
+    .fx-caret {
+      animation: none;
+    }
+  }
+</style>

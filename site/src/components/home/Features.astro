@@ -1,0 +1,313 @@
+---
+import SectionHead from '../SectionHead.astro';
+
+const hellos = ['Hola', 'Bonjour', 'Hallo', 'Ciao', 'Olá', 'Hej', 'こんにちは', 'Привет', 'नमस्ते', 'Merhaba', 'Cześć', 'Xin chào'];
+---
+
+<section class="section features" aria-labelledby="features-title" id="features">
+  <div class="wrap">
+    <SectionHead id="features-title" index="02" kicker="Features">
+      <Fragment slot="title">Small app. <span class="grad-text">Big mouth.</span></Fragment>
+      Everything runs on your computer — speech-to-text, cleanup, history. Here’s what’s in the box.
+    </SectionHead>
+
+    <ul class="bento" role="list">
+      <li class="tile tile--volt tile--w4">
+        <p class="tile__k mono">Anywhere</p>
+        <h3 class="h3">Types where your cursor already is</h3>
+        <p>
+          Editors, chat, email, docs, terminals, browsers — if it has a text cursor, Sayzap types into it. Apps that
+          refuse typed input get a paste instead, and your clipboard comes right back.
+        </p>
+        <div class="apps" aria-hidden="true">
+          <span>Editor</span><span>Chat</span><span>Email</span><span>Docs</span><span>Terminal</span><span
+            >Browser</span
+          ><span>Notes</span>
+        </div>
+      </li>
+
+      <li class="tile tile--zap tile--w2">
+        <p class="tile__k mono">Polyglot</p>
+        <h3 class="h3">99 languages</h3>
+        <p>Automatic language detection. Just start talking.</p>
+        <div class="hellos" aria-hidden="true">
+          {hellos.map((h) => <span>{h}</span>)}
+        </div>
+      </li>
+
+      <li class="tile tile--w2">
+        <p class="tile__k mono">Live</p>
+        <h3 class="h3">Streams while you talk</h3>
+        <p class="muted">Partial results arrive as you speak — no waiting for the end of a long thought.</p>
+      </li>
+
+      <li class="tile tile--w2">
+        <p class="tile__k mono">Fast</p>
+        <h3 class="h3">GPU when you’ve got one</h3>
+        <p class="muted">
+          <span class="mono tag">Metal</span> on Mac, <span class="mono tag">Vulkan</span> on Windows and Linux, CPU
+          fallback everywhere.
+        </p>
+      </li>
+
+      <li class="tile tile--w2">
+        <p class="tile__k mono">Yours</p>
+        <h3 class="h3">Knows your words</h3>
+        <p class="muted">Custom vocabulary for names and jargon, plus text replacements for the stuff you say a lot.</p>
+        <div class="vocab" aria-hidden="true"><span>Ngozi</span><span>Kubernetes</span><span>Qwen3.5</span></div>
+      </li>
+
+      <li class="tile tile--pop tile--w3">
+        <p class="tile__k mono">Context</p>
+        <h3 class="h3">A style for every app</h3>
+        <p>Per-app rules pick the right rewrite mode automatically.</p>
+        <ul class="rules" role="list">
+          <li><span class="mono">Slack</span><span aria-hidden="true">→</span><span class="sr-only">uses</span> Chat message</li>
+          <li><span class="mono">Mail</span><span aria-hidden="true">→</span><span class="sr-only">uses</span> Email</li>
+          <li><span class="mono">VS Code</span><span aria-hidden="true">→</span><span class="sr-only">uses</span> Code comment</li>
+        </ul>
+      </li>
+
+      <li class="tile tile--w3">
+        <p class="tile__k mono">Recall</p>
+        <h3 class="h3">Searchable history</h3>
+        <p class="muted">
+          Find that thing you said on Tuesday. History is stored only on your machine — switch it off or have it
+          auto-clear.
+        </p>
+        <div class="search" aria-hidden="true">
+          <span class="search__q mono">⌕ “invoice”</span>
+          <span class="search__r">…following up on the <mark>invoice</mark> from March…</span>
+        </div>
+      </li>
+
+      <li class="tile tile--w2">
+        <p class="tile__k mono">Out of the way</p>
+        <h3 class="h3">Lives in your tray</h3>
+        <p class="muted">Menu bar on Mac, system tray on Windows and Linux. The HUD floats; your focus stays put.</p>
+      </li>
+
+      <li class="tile tile--ink tile--w2">
+        <p class="tile__k mono">Native</p>
+        <h3 class="h3">No Electron. Promise.</h3>
+        <p>Built in Rust with Rune and a GPU-rendered UI. A ~25–40 MB download.</p>
+      </li>
+
+      <li class="tile tile--mint tile--w2">
+        <p class="tile__k mono">Right-sized</p>
+        <h3 class="h3">Models that fit your machine</h3>
+        <p>
+          Whisper models from ≈60 MB to 1.9 GB, downloaded on first run and checksum-verified.
+        </p>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<style>
+  .bento {
+    display: grid;
+    gap: 18px;
+  }
+  .tile {
+    --tile-bg: var(--surface);
+    --tile-fg: var(--text);
+    --tile-muted: var(--text-2);
+    display: grid;
+    gap: 10px;
+    align-content: start;
+    padding: clamp(20px, 2.6vw, 30px);
+    border: 2px solid var(--card-border);
+    border-radius: var(--radius-lg);
+    background: var(--tile-bg);
+    color: var(--tile-fg);
+    box-shadow: var(--shadow-hard);
+    transition: transform 220ms var(--ease-spring);
+  }
+  .tile:hover {
+    transform: translate(-2px, -3px) rotate(-0.4deg);
+  }
+  .tile .muted {
+    color: var(--tile-muted);
+  }
+  .tile__k {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--volt-ink);
+  }
+  .tile--volt {
+    --tile-bg: var(--btn-volt);
+    --tile-fg: #fff;
+    border-color: var(--ink);
+  }
+  .tile--volt .tile__k {
+    color: #fff;
+  }
+  .tile--zap {
+    --tile-bg: var(--zap);
+    --tile-fg: var(--ink);
+    border-color: var(--ink);
+  }
+  .tile--pop {
+    --tile-bg: var(--pop);
+    --tile-fg: var(--ink);
+    border-color: var(--ink);
+  }
+  .tile--mint {
+    --tile-bg: var(--mint);
+    --tile-fg: var(--ink);
+    border-color: var(--ink);
+  }
+  .tile--ink {
+    --tile-bg: var(--ink);
+    --tile-fg: var(--paper);
+    border-color: var(--ink);
+  }
+  :global(:root[data-theme='dark']) .tile--ink {
+    --tile-bg: var(--paper);
+    --tile-fg: var(--ink);
+  }
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme='light'])) .tile--ink {
+      --tile-bg: var(--paper);
+      --tile-fg: var(--ink);
+    }
+  }
+  .tile--zap .tile__k,
+  .tile--pop .tile__k,
+  .tile--mint .tile__k,
+  .tile--ink .tile__k {
+    color: inherit;
+    opacity: 1;
+  }
+
+  .apps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .apps span {
+    padding: 6px 12px;
+    border-radius: 10px;
+    border: 1.5px solid rgb(255 255 255 / 0.55);
+    font-weight: 700;
+    font-size: 0.875rem;
+  }
+  .apps span:nth-child(odd) {
+    transform: rotate(-2deg);
+  }
+  .apps span:nth-child(3n) {
+    background: var(--zap);
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+
+  .hellos {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .hellos span {
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1.5px solid var(--ink);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    background: rgb(255 255 255 / 0.5);
+  }
+
+  .tag {
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: var(--surface-3);
+    color: var(--text);
+    font-size: 0.85em;
+  }
+  .vocab {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .vocab span {
+    padding: 4px 10px;
+    border-radius: 8px;
+    border: 1.5px dashed var(--volt);
+    color: var(--volt-ink);
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+
+  .rules {
+    display: grid;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .rules li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: 12px;
+    background: rgb(255 255 255 / 0.55);
+    border: 1.5px solid var(--ink);
+    font-weight: 700;
+  }
+  .rules .mono {
+    min-width: 7ch;
+    font-size: 0.85rem;
+  }
+
+  .search {
+    display: grid;
+    gap: 6px;
+    padding: 12px;
+    border-radius: 14px;
+    background: var(--surface-2);
+    border: 1.5px solid var(--line-soft);
+    font-size: 0.875rem;
+  }
+  .search__q {
+    color: var(--text-2);
+    font-size: 0.8rem;
+  }
+  .search mark {
+    background: var(--zap);
+    color: var(--ink);
+    border-radius: 4px;
+    padding: 0 3px;
+  }
+
+  @media (min-width: 640px) {
+    .bento {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .tile--w4 {
+      grid-column: span 2;
+    }
+  }
+  @media (min-width: 1000px) {
+    .bento {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 22px;
+    }
+    .tile--w2 {
+      grid-column: span 2;
+    }
+    .tile--w3 {
+      grid-column: span 3;
+    }
+    .tile--w4 {
+      grid-column: span 4;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tile:hover {
+      transform: none;
+    }
+  }
+</style>

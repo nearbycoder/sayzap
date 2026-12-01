@@ -78,6 +78,8 @@ pub struct Licensing {
     license: Option<License>,
     key: Option<String>,
     pub usage: Usage,
+    /// True in test builds (dev public key); release builds refuse test-mode keys.
+    pub accept_test_keys: bool,
 }
 
 impl Licensing {
@@ -86,9 +88,10 @@ impl Licensing {
         if usage.first_run.is_none() {
             usage.first_run = Some(now);
         }
-        let mut me = Self { public_key, license_path: license_path.into(), usage_path: usage_path.into(), license: None, key: None, usage };
+        let accept_test_keys = is_test_build() || public_key.to_bytes() != embedded_public_key().to_bytes();
+        let mut me = Self { public_key, license_path: license_path.into(), usage_path: usage_path.into(), license: None, key: None, usage, accept_test_keys };
         if let Some(stored) = std::fs::read(license_path).ok().and_then(|b| serde_json::from_slice::<StoredLicense>(&b).ok()) {
-            match sayzap_license::verify(&stored.key, &me.public_key, crate::APP_MAJOR) {
+            match me.verify(&stored.key) {
                 Ok(lic) => {
                     me.license = Some(lic);
                     me.key = Some(stored.key);
@@ -98,6 +101,16 @@ impl Licensing {
         }
         let _ = me.save_usage();
         me
+    }
+
+    /// Signature, product and major checks, plus: release builds (with the production public key)
+    /// never accept keys flagged as issued in Stripe test mode.
+    fn verify(&self, key_text: &str) -> Result<License, LicenseError> {
+        let lic = sayzap_license::verify(key_text, &self.public_key, crate::APP_MAJOR)?;
+        if lic.test && !self.accept_test_keys {
+            return Err(LicenseError::TestKey);
+        }
+        Ok(lic)
     }
 
     pub fn license(&self) -> Option<&License> {
@@ -151,7 +164,7 @@ impl Licensing {
 
     /// Verifies and stores a key. On success the app is unlocked immediately.
     pub fn activate(&mut self, key_text: &str, now: DateTime<Utc>) -> Result<License, LicenseError> {
-        let lic = sayzap_license::verify(key_text, &self.public_key, crate::APP_MAJOR)?;
+        let lic = self.verify(key_text)?;
         let canonical = key_text.split_whitespace().collect::<String>();
         let stored = StoredLicense { key: canonical.clone(), activated_at: Some(now) };
         if let Ok(json) = serde_json::to_vec_pretty(&stored) {
@@ -250,6 +263,16 @@ mod tests {
         let other = SigningKey::from_bytes(&[1u8; 32]);
         assert_eq!(l.activate(&key_for(&other, 1), Utc::now()).unwrap_err(), LicenseError::BadSignature);
         assert!(l.license().is_none());
+    }
+
+    #[test]
+    fn release_builds_refuse_test_keys() {
+        let (dir, sk) = setup();
+        let mut l = Licensing::load(&dir.path().join("l.json"), &dir.path().join("u.json"), sk.verifying_key(), Utc::now());
+        l.accept_test_keys = false;
+        assert_eq!(l.activate(&key_for(&sk, 1), Utc::now()).unwrap_err(), LicenseError::TestKey);
+        let live = License { major: 1, test: false, issued_at: 1, license_id: 7, seats: 3, email: "a@b.co".into() }.sign(&sk).unwrap();
+        assert!(l.activate(&live, Utc::now()).is_ok());
     }
 
     #[test]

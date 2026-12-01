@@ -137,6 +137,22 @@ pub static CATALOG: &[ModelSpec] = &[
         blurb: "Smarter rewrites: self-corrections, emails, notes.",
     },
     ModelSpec {
+        id: "qwen3.5-4b",
+        kind: Kind::Llm,
+        name: "Qwen3.5 4B",
+        file: "Qwen3.5-4B-Q4_K_M.gguf",
+        url: "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf",
+        sha256: "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+        size: 2_740_937_888,
+        multilingual: true,
+        ram_mb: 3800,
+        license: "Apache-2.0",
+        source: "Qwen team (Alibaba Cloud), GGUF quantization by Unsloth",
+        speed: 3,
+        accuracy: 5,
+        blurb: "The most careful rewrites: catches every “scratch that”. Needs a GPU and 24 GB+.",
+    },
+    ModelSpec {
         id: "silero-vad",
         kind: Kind::Vad,
         name: "Silero VAD v6.2",
@@ -199,7 +215,9 @@ pub fn recommend(m: &Machine) -> Recommendation {
     } else {
         "whisper-base"
     };
-    let llm = if gb >= 15.0 && (strong_gpu || m.cpu_threads >= 8) {
+    let llm = if gb >= 23.5 && strong_gpu {
+        Some("qwen3.5-4b")
+    } else if gb >= 15.0 && (strong_gpu || m.cpu_threads >= 8) {
         Some("qwen3.5-2b")
     } else if gb >= 7.5 {
         Some("qwen3.5-0.8b")
@@ -415,7 +433,9 @@ mod tests {
         let mac8 = recommend(&machine(8, 8, Some("Metal"), 0, true));
         assert_eq!((mac8.stt, mac8.llm), ("whisper-turbo", Some("qwen3.5-0.8b")));
         let gamer = recommend(&machine(32, 16, Some("Vulkan"), 8192, false));
-        assert_eq!((gamer.stt, gamer.llm), ("whisper-turbo", Some("qwen3.5-2b")));
+        assert_eq!((gamer.stt, gamer.llm), ("whisper-turbo", Some("qwen3.5-4b")));
+        let laptop = recommend(&machine(16, 8, Some("Vulkan"), 6144, false));
+        assert_eq!((laptop.stt, laptop.llm), ("whisper-turbo", Some("qwen3.5-2b")));
         let office = recommend(&machine(8, 8, None, 0, false));
         assert_eq!((office.stt, office.llm), ("whisper-small", Some("qwen3.5-0.8b")));
         let old = recommend(&machine(4, 4, None, 0, false));

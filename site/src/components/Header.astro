@@ -1,0 +1,252 @@
+---
+import Logo from './Logo.astro';
+import { url } from '../lib/url';
+import { PRICE } from '../config';
+
+const path = Astro.url.pathname;
+const nav = [
+  { href: url('#features'), label: 'Features' },
+  { href: url('#pricing'), label: 'Pricing' },
+  { href: url('download/'), label: 'Download', page: url('download/') },
+  { href: url('changelog/'), label: 'Changelog', page: url('changelog/') },
+];
+const onBuy = path === url('buy/');
+---
+
+<header class="site-header" data-header>
+  <div class="wrap wrap--wide site-header__row">
+    <a class="site-header__home" href={url('')} aria-label="Sayzap home">
+      <Logo uid="hdr" size={34} />
+    </a>
+
+    <nav class="site-nav" aria-label="Main">
+      <ul role="list">
+        {
+          nav.map((item) => (
+            <li>
+              <a href={item.href} aria-current={item.page && path === item.page ? 'page' : undefined}>
+                {item.label}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+
+    <div class="site-header__actions">
+      <button class="theme-toggle" type="button" aria-pressed="false" aria-label="Dark theme" data-theme-toggle>
+        <svg class="theme-toggle__moon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M20.5 14.6A8.6 8.6 0 0 1 9.4 3.5a8.6 8.6 0 1 0 11.1 11.1Z"
+            fill="currentColor"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linejoin="round"></path>
+        </svg>
+        <svg class="theme-toggle__sun" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="4.6" fill="currentColor"></circle>
+          <g stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M12 1.8v2.4M12 19.8v2.4M4.8 4.8l1.7 1.7M17.5 17.5l1.7 1.7M1.8 12h2.4M19.8 12h2.4M4.8 19.2l1.7-1.7M17.5 6.5l1.7-1.7"
+            ></path>
+          </g>
+        </svg>
+      </button>
+      {
+        !onBuy && (
+          <a class="btn btn--zap btn--sm site-header__buy" href={url('buy/')}>
+            Buy — {PRICE.launchLabel}
+          </a>
+        )
+      }
+    </div>
+  </div>
+</header>
+
+<script>
+  const KEY = 'sayzap-theme';
+  const root = document.documentElement;
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  const btn = document.querySelector<HTMLButtonElement>('[data-theme-toggle]');
+
+  const effective = () => (root.dataset.theme as 'light' | 'dark' | undefined) ?? (mq.matches ? 'dark' : 'light');
+
+  function sync() {
+    const dark = effective() === 'dark';
+    btn?.setAttribute('aria-pressed', String(dark));
+    document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((m) => {
+      if (root.dataset.theme) m.content = dark ? '#0F0E14' : '#FBF8F3';
+    });
+    window.dispatchEvent(new CustomEvent('sayzap:theme', { detail: { dark } }));
+  }
+
+  btn?.addEventListener('click', () => {
+    const next = effective() === 'dark' ? 'light' : 'dark';
+    root.dataset.theme = next;
+    try {
+      localStorage.setItem(KEY, next);
+    } catch {
+      /* private mode: the choice just won't persist */
+    }
+    sync();
+  });
+  mq.addEventListener('change', sync);
+  sync();
+
+  // Hairline under the sticky header once the page scrolls.
+  const header = document.querySelector<HTMLElement>('[data-header]');
+  if (header) {
+    const io = new IntersectionObserver(([e]) => header.toggleAttribute('data-scrolled', !e.isIntersecting), {
+      rootMargin: '8px 0px 0px 0px',
+    });
+    const sentinel = document.createElement('div');
+    sentinel.setAttribute('aria-hidden', 'true');
+    sentinel.style.cssText = 'position:absolute;top:0;left:0;width:1px;height:1px;pointer-events:none';
+    document.body.prepend(sentinel);
+    io.observe(sentinel);
+  }
+</script>
+
+<style>
+  .site-header {
+    position: relative;
+    z-index: 50;
+    border-bottom: 2px solid transparent;
+    transition:
+      border-color 200ms var(--ease-out),
+      background-color 200ms var(--ease-out);
+  }
+  .site-header[data-scrolled] {
+    background: color-mix(in srgb, var(--bg) 86%, transparent);
+    -webkit-backdrop-filter: saturate(1.6) blur(14px);
+    backdrop-filter: saturate(1.6) blur(14px);
+    border-bottom-color: var(--line-soft);
+  }
+  .site-header__row {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas:
+      'home . actions'
+      'nav nav nav';
+    align-items: center;
+    column-gap: 16px;
+    padding-block: 12px 4px;
+  }
+  .site-header__home {
+    grid-area: home;
+    display: inline-flex;
+    text-decoration: none;
+    color: var(--text);
+    border-radius: 12px;
+  }
+  .site-header__home:hover {
+    color: var(--text);
+  }
+  .site-header__home:hover :global(.logo__mark) {
+    transform: rotate(-8deg) scale(1.06);
+  }
+  .site-header__home :global(.logo__mark) {
+    transition: transform 260ms var(--ease-spring);
+  }
+  .site-nav {
+    grid-area: nav;
+    margin-inline: -7px;
+  }
+  .site-nav ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0;
+  }
+  .site-nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 7px;
+    border-radius: 10px;
+    color: var(--text);
+    font-weight: 600;
+    font-size: 0.92rem;
+    text-decoration: none;
+  }
+  .site-nav a:hover {
+    color: var(--volt-ink);
+  }
+  .site-nav a[aria-current='page'] {
+    color: var(--volt-ink);
+    text-decoration: underline;
+    text-decoration-thickness: 3px;
+    text-underline-offset: 8px;
+  }
+  .site-header__actions {
+    grid-area: actions;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .theme-toggle {
+    display: inline-grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 2px solid var(--line-mid);
+    background: var(--surface);
+    color: var(--text);
+    transition:
+      transform 220ms var(--ease-spring),
+      border-color 160ms;
+  }
+  .theme-toggle:hover {
+    border-color: var(--text);
+    transform: rotate(-14deg);
+  }
+  .theme-toggle__sun {
+    display: none;
+  }
+  :global(:root[data-theme='dark']) .theme-toggle__sun {
+    display: block;
+  }
+  :global(:root[data-theme='dark']) .theme-toggle__moon {
+    display: none;
+  }
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme='light'])) .theme-toggle__sun {
+      display: block;
+    }
+    :global(:root:not([data-theme='light'])) .theme-toggle__moon {
+      display: none;
+    }
+  }
+
+  @media (max-width: 379px) {
+    .site-header__buy {
+      padding: 0 12px;
+      font-size: 0.875rem;
+    }
+    .site-header__home :global(.logo__word) {
+      font-size: 1.35rem;
+    }
+  }
+
+  @media (min-width: 900px) {
+    .site-header {
+      position: sticky;
+      top: 0;
+    }
+    .site-header__row {
+      grid-template-columns: auto 1fr auto;
+      grid-template-areas: 'home nav actions';
+      padding-block: 14px;
+    }
+    .site-nav {
+      justify-self: center;
+      margin: 0;
+    }
+    .site-nav ul {
+      gap: 6px;
+    }
+    .site-nav a {
+      padding: 0 14px;
+      font-size: 0.97rem;
+    }
+  }
+</style>

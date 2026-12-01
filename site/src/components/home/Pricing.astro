@@ -1,0 +1,290 @@
+---
+import SectionHead from '../SectionHead.astro';
+import { url } from '../../lib/url';
+import { PRICE, SITE } from '../../config';
+---
+
+<section class="section pricing" aria-labelledby="pricing-title" id="pricing">
+  <div class="wrap">
+    <SectionHead id="pricing-title" index="08" kicker="Pricing" center>
+      <Fragment slot="title">One price. <span class="grad-text">Yours forever.</span></Fragment>
+      Try everything free for {SITE.trialDays} days. Keep {SITE.freeMinutesPerDay} free minutes a day after that. Buy once
+      when you’re hooked.
+    </SectionHead>
+
+    <div class="pricing__grid">
+      <article class="receipt theme-light" aria-labelledby="receipt-title">
+        <div class="receipt__zig" aria-hidden="true"></div>
+        <p class="receipt__store mono">Sayzap · order summary</p>
+        <h3 id="receipt-title" class="receipt__title">Sayzap 1.x lifetime license</h3>
+        <div class="receipt__price">
+          <span class="receipt__now">{PRICE.launchLabel}</span>
+          <span class="receipt__was">
+            <s><span class="sr-only">Regular price </span>{PRICE.regularLabel}</s>
+            <span class="receipt__badge mono">Launch price</span>
+          </span>
+        </div>
+        <p class="receipt__once mono">One-time payment · USD · no subscription</p>
+
+        <dl class="receipt__lines">
+          <div><dt>All 1.x updates</dt><dd>included</dd></div>
+          <div><dt>Your own computers</dt><dd>up to {SITE.seats}</dd></div>
+          <div><dt>Windows · macOS · Linux</dt><dd>any mix</dd></div>
+          <div><dt>On-device AI cleanup &amp; rewrite modes</dt><dd>included</dd></div>
+          <div><dt>Account required</dt><dd>none</dd></div>
+          <div><dt>Activation</dt><dd>offline</dd></div>
+          <div><dt>Renewals</dt><dd>$0.00</dd></div>
+        </dl>
+        <div class="receipt__total">
+          <span>Total, once</span>
+          <span class="receipt__total-v">{PRICE.launchLabel}.00</span>
+        </div>
+        <a class="btn btn--zap btn--lg btn--block" href={url('buy/')}>Buy Sayzap — {PRICE.launchLabel}</a>
+        <p class="receipt__refund">
+          <strong>{SITE.refundDays}-day refund,</strong> no questions asked. <a href={url('refund/')}>Refund policy</a>
+        </p>
+        <div class="receipt__barcode" aria-hidden="true"></div>
+      </article>
+
+      <div class="trial">
+        <h3 class="h3">Not sure yet? Good.</h3>
+        <ol class="trial__steps" role="list">
+          <li>
+            <span class="trial__n mono">Day 0</span>
+            <div>
+              <strong>Free download.</strong> No account, no card.
+            </div>
+          </li>
+          <li>
+            <span class="trial__n mono">Days 1–{SITE.trialDays}</span>
+            <div>
+              <strong>Full trial.</strong> Everything included — every model, mode and setting.
+            </div>
+          </li>
+          <li>
+            <span class="trial__n mono">Day {SITE.trialDays + 1}+</span>
+            <div>
+              <strong>{SITE.freeMinutesPerDay} minutes of dictation a day, free forever.</strong> Resets at local midnight.
+            </div>
+          </li>
+          <li>
+            <span class="trial__n mono trial__n--buy">Any time</span>
+            <div>
+              <strong>Buy once</strong> to remove the daily limit. Your key unlocks the app instantly — offline.
+            </div>
+          </li>
+        </ol>
+        <a class="btn btn--lg" href={url('download/')}>Download the free trial</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .pricing__grid {
+    display: grid;
+    gap: 40px;
+    align-items: start;
+    max-width: 1040px;
+    margin-inline: auto;
+  }
+
+  /* The receipt is always "paper", in both themes. */
+  .receipt {
+    position: relative;
+    display: grid;
+    gap: 16px;
+    padding: 36px clamp(22px, 4vw, 40px) 30px;
+    background: var(--paper);
+    color: var(--ink);
+    border: 2px solid var(--ink);
+    border-radius: 6px 6px 0 0;
+    box-shadow: 8px 8px 0 var(--volt);
+    transform: rotate(-1.2deg);
+  }
+  .receipt__zig {
+    position: absolute;
+    left: -2px;
+    right: -2px;
+    bottom: -14px;
+    height: 14px;
+    background:
+      linear-gradient(-45deg, transparent 9px, var(--paper) 0) 0 0 / 16px 14px repeat-x,
+      linear-gradient(45deg, transparent 9px, var(--paper) 0) 0 0 / 16px 14px repeat-x;
+    filter: drop-shadow(0 2px 0 var(--ink));
+  }
+  .receipt__store {
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #57526a;
+    padding-bottom: 12px;
+    border-bottom: 2px dashed rgb(15 14 20 / 0.25);
+  }
+  .receipt__title {
+    font-size: 1.35rem;
+    letter-spacing: -0.02em;
+  }
+  .receipt__price {
+    display: flex;
+    align-items: flex-end;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .receipt__now {
+    font-size: clamp(4.5rem, 3.5rem + 4vw, 6.5rem);
+    font-weight: 800;
+    line-height: 0.8;
+    letter-spacing: -0.06em;
+  }
+  .receipt__was {
+    display: grid;
+    gap: 6px;
+    padding-bottom: 6px;
+  }
+  .receipt__was s {
+    font-size: 1.8rem;
+    font-weight: 700;
+    color: #57526a;
+    text-decoration-color: var(--pop);
+    text-decoration-thickness: 4px;
+    line-height: 1;
+  }
+  .receipt__badge {
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--pop);
+    color: var(--ink);
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .receipt__once {
+    font-size: 0.8rem;
+    color: #57526a;
+  }
+  .receipt__lines {
+    display: grid;
+    gap: 0;
+    font-family: var(--font-mono);
+    font-size: 0.875rem;
+    border-top: 2px dashed rgb(15 14 20 / 0.25);
+    padding-top: 10px;
+  }
+  .receipt__lines div {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 6px 0;
+  }
+  .receipt__lines dt {
+    flex: 0 1 auto;
+  }
+  .receipt__lines div::after {
+    content: '';
+    order: 1;
+    flex: 1 1 20px;
+    border-bottom: 2px dotted rgb(15 14 20 / 0.3);
+    transform: translateY(-4px);
+    min-width: 16px;
+  }
+  .receipt__lines dd {
+    order: 2;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .receipt__total {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: 12px 0 4px;
+    border-top: 2px solid var(--ink);
+    font-family: var(--font-mono);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-size: 0.875rem;
+  }
+  .receipt__total-v {
+    font-size: 1.3rem;
+  }
+  .receipt__refund {
+    font-size: 0.9rem;
+    text-align: center;
+    color: #3b3747;
+  }
+  .receipt__refund a {
+    color: #4527d0;
+  }
+  .receipt__barcode {
+    height: 34px;
+    margin-top: 4px;
+    background: repeating-linear-gradient(
+      90deg,
+      var(--ink) 0 2px,
+      transparent 2px 4px,
+      var(--ink) 4px 7px,
+      transparent 7px 9px,
+      var(--ink) 9px 10px,
+      transparent 10px 13px
+    );
+    opacity: 0.85;
+  }
+
+  .trial {
+    display: grid;
+    gap: 22px;
+    align-content: start;
+  }
+  .trial__steps {
+    display: grid;
+    gap: 0;
+    position: relative;
+  }
+  .trial__steps li {
+    position: relative;
+    display: grid;
+    grid-template-columns: 112px 1fr;
+    gap: 14px;
+    padding: 16px 0;
+    border-bottom: 1.5px dashed var(--line-mid);
+    color: var(--text-2);
+  }
+  .trial__steps strong {
+    color: var(--text);
+  }
+  .trial__n {
+    align-self: start;
+    justify-self: start;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1.5px solid var(--card-border);
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .trial__n--buy {
+    background: var(--zap);
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+  .trial .btn {
+    justify-self: start;
+  }
+
+  @media (max-width: 420px) {
+    .trial__steps li {
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }
+  }
+  @media (min-width: 900px) {
+    .pricing__grid {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 64px;
+    }
+  }
+</style>

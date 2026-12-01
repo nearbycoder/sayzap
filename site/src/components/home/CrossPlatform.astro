@@ -1,0 +1,201 @@
+---
+import SectionHead from '../SectionHead.astro';
+import { url } from '../../lib/url';
+import { SITE } from '../../config';
+
+const oses = [
+  {
+    id: 'windows',
+    name: 'Windows',
+    big: 'Win',
+    tint: 'var(--zap)',
+    specs: ['Windows 10 & 11 · x64', 'Installer or portable .zip', 'GPU: Vulkan · CPU fallback'],
+  },
+  {
+    id: 'macos',
+    name: 'macOS',
+    big: 'Mac',
+    tint: 'var(--pop)',
+    specs: ['macOS 13 or later', 'Apple silicon & Intel', 'GPU: Metal'],
+  },
+  {
+    id: 'linux',
+    name: 'Linux',
+    big: 'Linux',
+    tint: 'var(--mint)',
+    specs: ['x64 · X11 & Wayland', 'AppImage or .deb', 'GPU: Vulkan · CPU fallback'],
+  },
+];
+---
+
+<section class="section xplat" aria-labelledby="xplat-title" id="platforms">
+  <div class="wrap">
+    <SectionHead id="xplat-title" index="06" kicker="Cross-platform">
+      <Fragment slot="title">Windows. macOS. Linux.<br /><span class="grad-text">One license.</span></Fragment>
+      Same app, same HUD, same on-device models on all three. Your license covers up to {SITE.seats} of your own
+      computers — in any mix you like.
+    </SectionHead>
+
+    <ul class="oses" role="list">
+      {
+        oses.map((os) => (
+          <li class="os" style={`--tint:${os.tint}`}>
+            <p class="os__big" aria-hidden="true">
+              {os.big}
+            </p>
+            <h3 class="os__name">{os.name}</h3>
+            <ul class="os__specs" role="list">
+              {os.specs.map((s) => (
+                <li>{s}</li>
+              ))}
+            </ul>
+          </li>
+        ))
+      }
+    </ul>
+
+    <div class="seats">
+      <div class="seats__machines" aria-hidden="true">
+        <span class="machine"><span class="machine__screen">Mac</span><span class="machine__base"></span></span>
+        <span class="machine machine--2"><span class="machine__screen">Win</span><span class="machine__base"></span></span>
+        <span class="machine machine--3"><span class="machine__screen">Linux</span><span class="machine__base"></span></span>
+      </div>
+      <p class="seats__text">
+        <strong>Work laptop, gaming PC, Linux box?</strong> One personal license, {SITE.seats} machines, any OS mix. All
+        1.x updates included.
+        <a href={url('download/')}>See downloads &amp; system requirements</a>.
+      </p>
+    </div>
+  </div>
+</section>
+
+<style>
+  .oses {
+    display: grid;
+    gap: 18px;
+  }
+  .os {
+    position: relative;
+    display: grid;
+    gap: 12px;
+    align-content: start;
+    padding: clamp(22px, 3vw, 32px);
+    border: 2px solid var(--card-border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-hard);
+    overflow: hidden;
+  }
+  .os::after {
+    content: '';
+    position: absolute;
+    inset: auto -20% -60% 40%;
+    height: 100%;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--tint) 55%, transparent), transparent);
+    pointer-events: none;
+  }
+  .os__big {
+    font-size: clamp(3.6rem, 2.6rem + 4vw, 5.6rem);
+    font-weight: 800;
+    letter-spacing: -0.06em;
+    line-height: 0.85;
+    color: transparent;
+    -webkit-text-stroke: 2px var(--text);
+  }
+  .os__name {
+    font-size: 1.5rem;
+    letter-spacing: -0.03em;
+  }
+  .os__specs {
+    display: grid;
+    gap: 8px;
+    position: relative;
+    z-index: 1;
+  }
+  .os__specs li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--font-mono);
+    font-size: 0.84rem;
+    color: var(--text-2);
+  }
+  .os__specs li::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--tint);
+    box-shadow: 0 0 0 1.5px var(--ink);
+    flex: none;
+  }
+
+  .seats {
+    display: grid;
+    gap: 22px;
+    align-items: center;
+    margin-top: 28px;
+    padding: clamp(20px, 3vw, 28px);
+    border-radius: var(--radius-lg);
+    border: 2px dashed var(--line-mid);
+  }
+  .seats__machines {
+    display: flex;
+    align-items: flex-end;
+    gap: 14px;
+  }
+  .machine {
+    display: grid;
+    justify-items: center;
+  }
+  .machine__screen {
+    display: grid;
+    place-items: center;
+    width: 74px;
+    height: 50px;
+    border: 2.5px solid var(--ink);
+    border-radius: 8px;
+    background: var(--zap);
+    color: var(--ink);
+    font-weight: 800;
+    font-size: 0.95rem;
+    letter-spacing: -0.02em;
+  }
+  .machine--2 .machine__screen {
+    background: var(--pop);
+    transform: translateY(-6px) rotate(-3deg);
+  }
+  .machine--3 .machine__screen {
+    background: var(--mint);
+  }
+  .machine__base {
+    width: 92px;
+    height: 7px;
+    border: 2.5px solid var(--ink);
+    border-top: 0;
+    border-radius: 0 0 8px 8px;
+    background: var(--surface-3);
+  }
+  .machine--2 .machine__base {
+    transform: translateY(-6px);
+  }
+  .seats__text {
+    color: var(--text-2);
+  }
+  .seats__text strong {
+    color: var(--text);
+  }
+
+  @media (min-width: 860px) {
+    .oses {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .os:nth-child(2) {
+      transform: rotate(-1.2deg);
+    }
+    .seats {
+      grid-template-columns: auto 1fr;
+      gap: 32px;
+    }
+  }
+</style>

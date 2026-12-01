@@ -1,0 +1,62 @@
+---
+import Base from '../layouts/Base.astro';
+import Hero from '../components/home/Hero.astro';
+import Ticker from '../components/home/Ticker.astro';
+import HowItWorks from '../components/home/HowItWorks.astro';
+import Features from '../components/home/Features.astro';
+import Cleanup from '../components/home/Cleanup.astro';
+import RealApp from '../components/home/RealApp.astro';
+import Privacy from '../components/home/Privacy.astro';
+import CrossPlatform from '../components/home/CrossPlatform.astro';
+import Compare from '../components/home/Compare.astro';
+import Pricing from '../components/home/Pricing.astro';
+import Faq from '../components/home/Faq.astro';
+import DownloadCta from '../components/home/DownloadCta.astro';
+import { url } from '../lib/url';
+import { PRICE, RELEASE, SITE } from '../config';
+
+const site = Astro.site ?? new URL('https://nearbycoder.github.io');
+const abs = (p: string) => new URL(url(p), site).href;
+const description =
+  'Hold a key, say it, zap — clean, punctuated text lands where your cursor is. On-device dictation for Windows, macOS and Linux. Pay once, no subscription.';
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'Sayzap',
+  description,
+  url: abs(''),
+  image: abs('og.png'),
+  applicationCategory: 'UtilitiesApplication',
+  applicationSubCategory: 'Voice dictation',
+  operatingSystem: 'Windows 10, Windows 11, macOS 13 or later, Linux (x64)',
+  softwareVersion: RELEASE.version,
+  downloadUrl: abs('download/'),
+  releaseNotes: abs('changelog/'),
+  fileSize: '25–40 MB',
+  offers: {
+    '@type': 'Offer',
+    price: PRICE.launch.toFixed(2),
+    priceCurrency: PRICE.currency,
+    url: abs('buy/'),
+    availability: 'https://schema.org/InStock',
+    category: 'One-time purchase',
+    description: `Lifetime license for Sayzap 1.x on up to ${SITE.seats} of your own computers. Launch price (regular $${PRICE.regular}).`,
+  },
+};
+---
+
+<Base title="Sayzap — say it, zap, it’s typed. On-device dictation" bareTitle {description} jsonLd={jsonLd}>
+  <Hero />
+  <Ticker />
+  <HowItWorks />
+  <Features />
+  <Cleanup />
+  <RealApp />
+  <Privacy />
+  <CrossPlatform />
+  <Compare />
+  <Pricing />
+  <Faq />
+  <DownloadCta />
+</Base>

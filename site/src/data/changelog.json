@@ -1,0 +1,30 @@
+{
+  "entries": [
+    {
+      "version": "1.0.0-beta.1",
+      "date": "2026-12-01",
+      "prerelease": true,
+      "title": "First public beta",
+      "summary": "The first build anyone outside the team can try. Everything below is on-device, on Windows, macOS and Linux.",
+      "changes": {
+        "added": [
+          "Push-to-talk: hold Right Alt / Right Option, speak, release. Or tap Ctrl+Alt+Space (⌃⌥Space on Mac) to toggle.",
+          "On-device speech-to-text with OpenAI Whisper models via whisper.cpp — Metal on Mac, Vulkan on Windows and Linux, CPU fallback everywhere.",
+          "Streaming partial results while you talk, in 99 languages with automatic language detection.",
+          "On-device AI cleanup (Qwen3.5): punctuation, capitalization, filler-word removal and self-corrections.",
+          "Rewrite modes: Email, Chat message, Notes (bullets) and Code comment — plus per-app style rules.",
+          "Custom vocabulary and text replacements.",
+          "Searchable dictation history, stored locally. Turn it off or auto-clear it.",
+          "Floating mini-HUD with a live waveform that never steals focus.",
+          "Types into the focused app; if an app won't accept typed input, Sayzap pastes and then restores your clipboard.",
+          "First-run guide for microphone (and on macOS, Accessibility) permissions.",
+          "Offline license activation — click the sayzap://activate link or paste your key in Sayzap › License.",
+          "14-day full trial, then 5 minutes of dictation per day, free forever."
+        ],
+        "known": [
+          "Pre-release builds aren't code-signed yet, so macOS and Windows will warn you the first time you open Sayzap. The download page shows how to get past it."
+        ]
+      }
+    }
+  ]
+}

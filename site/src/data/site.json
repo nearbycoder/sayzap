@@ -1,0 +1,11 @@
+{
+  "name": "Sayzap",
+  "supportEmail": "support@sayzap.app",
+  "legalDraft": true,
+  "price": { "launch": 49, "regular": 69, "currency": "USD" },
+  "trialDays": 14,
+  "freeMinutesPerDay": 5,
+  "refundDays": 14,
+  "seats": 3,
+  "comparisonCheckedOn": "2026-11-30"
+}

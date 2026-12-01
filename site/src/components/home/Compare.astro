@@ -1,0 +1,492 @@
+---
+import SectionHead from '../SectionHead.astro';
+import { PLANS, planRange, usd, AXIS_MAX, AXIS_TICKS } from '../../data/comparison';
+import { COMPARISON } from '../../config';
+
+const START = 36;
+const pct = (v: number) => `${((v / AXIS_MAX) * 100).toFixed(2)}%`;
+const fmtRange = (r: { low: number; high: number }) => (r.low === r.high ? usd(r.low) : `${usd(r.low)}–${usd(r.high)}`);
+const rows = PLANS.map((p) => ({ plan: p, r: planRange(p, START) }));
+const breakdown = (p: (typeof PLANS)[number], m: number) =>
+  p.options.map((o) => `${o.label} ${usd(o.cost(m))}`).join(' · ');
+---
+
+<section class="section section--alt compare" aria-labelledby="compare-title" id="compare">
+  <div class="wrap">
+    <SectionHead id="compare-title" index="07" kicker="Pay once">
+      <Fragment slot="title">Subscriptions add up.<br /><span class="grad-text">Sayzap doesn’t.</span></Fragment>
+      Here’s the math, using list prices from each product’s own pricing page. Price and billing model only — no other
+      claims.
+    </SectionHead>
+
+    <div class="cost" data-cost>
+      <div class="cost__controls">
+        <label class="cost__label" for="cost-months">Months of dictation</label>
+        <output class="cost__out" for="cost-months" data-cost-out>{START} months</output>
+        <input
+          id="cost-months"
+          class="cost__range"
+          type="range"
+          min="1"
+          max="36"
+          step="1"
+          value={START}
+          aria-valuetext={`${START} months (3 years)`}
+          data-cost-range
+        />
+        <div class="cost__ticks" aria-hidden="true">
+          <span style="left:0%">1 mo</span><span style={`left:${(11 / 35) * 100}%`}>1 yr</span><span
+            style={`left:${(23 / 35) * 100}%`}>2 yrs</span
+          ><span style="left:100%">3 yrs</span>
+        </div>
+      </div>
+
+      <ul class="cost__legend" role="list">
+        <li><span class="key key--low"></span>Cheapest listed billing option</li>
+        <li><span class="key key--high"></span>Paying month-to-month</li>
+        <li><span class="key key--us"></span>Sayzap, one-time</li>
+      </ul>
+
+      <div class="plot">
+        <div class="plot__grid" aria-hidden="true">
+          {AXIS_TICKS.map((t) => <span style={`left:${pct(t)}`} />)}
+        </div>
+        {
+          rows.map(({ plan, r }) => (
+            <div class:list={['crow', `crow--${plan.id}`]} data-plan={plan.id}>
+              <div class="crow__head">
+                <span class="crow__name">{plan.name}</span>
+                <span class="crow__val num" data-val>
+                  {fmtRange(r)}
+                </span>
+              </div>
+              <div class="crow__track" aria-hidden="true">
+                <span class="crow__high" data-high style={`width:${pct(r.high)}`} />
+                <span class="crow__low" data-low style={`width:${pct(r.low)}`} />
+                {plan.id === 'sayzap' && (
+                  <svg class="crow__bolt" style={`left:${pct(r.low)}`} viewBox="0 0 24 24" width="22" height="22">
+                    <path
+                      d="M14.2 1.8 6.4 13.4h5l-2.4 8.8 8.6-12.4h-5.2Z"
+                      fill="#FFD23F"
+                      stroke="#0F0E14"
+                      stroke-width="1.4"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                )}
+              </div>
+              <p class="crow__note mono" data-note>
+                {plan.id === 'sayzap' ? 'one-time $49 at launch · $69 regular · no renewals' : breakdown(plan, START)}
+              </p>
+            </div>
+          ))
+        }
+        <div class="plot__axis num" aria-hidden="true">
+          {AXIS_TICKS.map((t) => <span style={`left:${pct(t)}`}>${t}</span>)}
+        </div>
+      </div>
+    </div>
+
+    <div class="tbl" role="region" aria-labelledby="cmp-caption" tabindex="0">
+      <table>
+        <caption id="cmp-caption">
+          Price comparison — list prices for individual plans, checked {COMPARISON.checkedOnLabel}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Plan &amp; price</th>
+            <th scope="col">1 year</th>
+            <th scope="col">3 years</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            PLANS.map((p) => (
+              <tr class:list={[p.id === 'sayzap' && 'is-us']}>
+                <th scope="row">
+                  <span class="tbl__name">{p.name}</span>
+                  <span class="tbl__price">{p.pricing}</span>
+                </th>
+                <td class="num">{fmtRange(planRange(p, 12)).replace('–', '–​')}</td>
+                <td class="num">{fmtRange(planRange(p, 36)).replace('–', '–​')}</td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <p class="sources">
+      Sources: <a href={COMPARISON.sources[0].url} rel="noopener">{COMPARISON.sources[0].name}</a>,
+      <a href={COMPARISON.sources[1].url} rel="noopener">{COMPARISON.sources[1].name}</a> — checked {COMPARISON.checkedOnLabel}. List prices before tax; prices change, so check their sites for current
+      pricing. Ranges run from the cheapest listed billing option to paying monthly.
+    </p>
+  </div>
+</section>
+
+<script>
+  import { PLANS, planRange, usd, AXIS_MAX } from '../../data/comparison';
+
+  const root = document.querySelector<HTMLElement>('[data-cost]');
+  const range = root?.querySelector<HTMLInputElement>('[data-cost-range]');
+  const out = root?.querySelector<HTMLOutputElement>('[data-cost-out]');
+  if (root && range && out) {
+    const pct = (v: number) => `${((v / AXIS_MAX) * 100).toFixed(2)}%`;
+    const label = (m: number) => {
+      const y = m / 12;
+      return Number.isInteger(y) ? `${m} months (${y} year${y > 1 ? 's' : ''})` : `${m} month${m > 1 ? 's' : ''}`;
+    };
+    const update = () => {
+      const m = Number(range.value);
+      out.textContent = `${m} month${m > 1 ? 's' : ''}`;
+      range.setAttribute('aria-valuetext', label(m));
+      range.style.setProperty('--p', `${((m - 1) / 35) * 100}%`);
+      for (const plan of PLANS) {
+        const row = root.querySelector<HTMLElement>(`[data-plan="${plan.id}"]`);
+        if (!row) continue;
+        const r = planRange(plan, m);
+        row.querySelector<HTMLElement>('[data-low]')!.style.width = pct(r.low);
+        row.querySelector<HTMLElement>('[data-high]')!.style.width = pct(r.high);
+        row.querySelector<HTMLElement>('[data-val]')!.textContent =
+          r.low === r.high ? usd(r.low) : `${usd(r.low)}–${usd(r.high)}`;
+        if (plan.id !== 'sayzap') {
+          row.querySelector<HTMLElement>('[data-note]')!.textContent = plan.options
+            .map((o) => `${o.label} ${usd(o.cost(m))}`)
+            .join(' · ');
+        }
+      }
+    };
+    range.addEventListener('input', update);
+    update();
+  }
+</script>
+
+<style>
+  .cost {
+    --c-us: #7c5cff;
+    --c-low: #878199;
+    --c-high: #d9d4e1;
+    display: grid;
+    gap: 22px;
+    padding: clamp(20px, 3.4vw, 40px);
+    border: 2px solid var(--card-border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-hard-lg);
+  }
+  :global(:root[data-theme='dark']) .cost {
+    --c-us: #8f74ff;
+    --c-low: #8c86a0;
+    --c-high: #3d3850;
+  }
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme='light'])) .cost {
+      --c-us: #8f74ff;
+      --c-low: #8c86a0;
+      --c-high: #3d3850;
+    }
+  }
+
+  .cost__controls {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: end;
+    gap: 6px 16px;
+  }
+  .cost__label {
+    font-weight: 700;
+    font-size: 1.05rem;
+  }
+  .cost__out {
+    font-weight: 800;
+    font-size: clamp(1.6rem, 1.2rem + 1.6vw, 2.4rem);
+    letter-spacing: -0.03em;
+    line-height: 1;
+  }
+  .cost__range {
+    --p: 100%;
+    grid-column: 1 / -1;
+    width: 100%;
+    height: 44px;
+    margin: 4px 0 0;
+    background: transparent;
+    -webkit-appearance: none;
+    appearance: none;
+    cursor: pointer;
+  }
+  .cost__range::-webkit-slider-runnable-track {
+    height: 10px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--volt), var(--pop) 55%, var(--zap)) 0 / var(--p) 100% no-repeat,
+      var(--surface-3);
+    border: 2px solid var(--card-border);
+  }
+  .cost__range::-moz-range-track {
+    height: 10px;
+    border-radius: 999px;
+    background: var(--surface-3);
+    border: 2px solid var(--card-border);
+  }
+  .cost__range::-moz-range-progress {
+    height: 10px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--volt), var(--pop) 55%, var(--zap));
+  }
+  .cost__range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 30px;
+    height: 30px;
+    margin-top: -12px;
+    border-radius: 50%;
+    background: var(--zap);
+    border: 2.5px solid var(--ink);
+    box-shadow: 2px 2px 0 var(--ink);
+  }
+  .cost__range::-moz-range-thumb {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--zap);
+    border: 2.5px solid var(--ink);
+    box-shadow: 2px 2px 0 var(--ink);
+  }
+  .cost__range:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 4px;
+  }
+  .cost__ticks {
+    grid-column: 1 / -1;
+    position: relative;
+    height: 18px;
+    margin: 0 15px;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--text-2);
+  }
+  .cost__ticks span {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+
+  .cost__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 20px;
+    font-size: 0.875rem;
+    color: var(--text-2);
+  }
+  .cost__legend li {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .key {
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+  }
+  .key--low {
+    background: var(--c-low);
+  }
+  .key--high {
+    background: var(--c-high);
+    box-shadow: inset 0 0 0 1px var(--line-mid);
+  }
+  .key--us {
+    background: var(--c-us);
+  }
+
+  .plot {
+    position: relative;
+    display: grid;
+    gap: 22px;
+    padding-bottom: 28px;
+  }
+  .plot__grid {
+    position: absolute;
+    inset: 0 0 24px;
+    pointer-events: none;
+  }
+  .plot__grid span {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--line-soft);
+  }
+  .plot__axis {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 18px;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--text-2);
+  }
+  .plot__axis span {
+    position: absolute;
+    transform: translateX(-50%);
+  }
+  .plot__axis span:first-child {
+    transform: none;
+  }
+  .crow {
+    position: relative;
+    display: grid;
+    gap: 7px;
+  }
+  .crow__head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+  }
+  .crow__name {
+    font-weight: 800;
+    font-size: 1.05rem;
+    letter-spacing: -0.015em;
+  }
+  .crow__val {
+    font-family: var(--font-mono);
+    font-weight: 700;
+    font-size: 0.95rem;
+    white-space: nowrap;
+  }
+  .crow--sayzap .crow__val {
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: var(--zap);
+    color: var(--ink);
+  }
+  .crow__track {
+    position: relative;
+    height: 20px;
+  }
+  .crow__low,
+  .crow__high {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    border-radius: 0 4px 4px 0;
+    transition: width 420ms var(--ease-spring);
+  }
+  .crow__high {
+    background: var(--c-high);
+  }
+  .crow__low {
+    background: var(--c-low);
+    box-shadow: 2px 0 0 var(--surface);
+  }
+  .crow--sayzap .crow__low {
+    background: var(--c-us);
+  }
+  .crow--sayzap .crow__high {
+    display: none;
+  }
+  .crow__bolt {
+    position: absolute;
+    top: -1px;
+    margin-left: 6px;
+    animation: bolt-zz 2.6s ease-in-out infinite;
+  }
+  @keyframes bolt-zz {
+    50% {
+      transform: rotate(-12deg) translateY(-2px);
+    }
+  }
+  .crow__note {
+    font-size: 0.75rem;
+    color: var(--text-2);
+  }
+
+  .tbl {
+    margin-top: 32px;
+    border: 2px solid var(--card-border);
+    border-radius: var(--radius);
+    overflow-x: auto;
+    background: var(--surface);
+  }
+  .tbl table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9375rem;
+  }
+  .tbl caption {
+    padding: 14px 18px;
+    text-align: left;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--text-2);
+    border-bottom: 1.5px solid var(--line-soft);
+  }
+  .tbl th,
+  .tbl td {
+    padding: 14px 18px;
+    text-align: left;
+    vertical-align: top;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .tbl thead th {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-2);
+  }
+  .tbl tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+  .tbl td {
+    font-family: var(--font-mono);
+    font-weight: 600;
+    white-space: normal;
+  }
+  .tbl__name {
+    display: block;
+    font-weight: 800;
+  }
+  .tbl__price {
+    display: block;
+    font-weight: 400;
+    font-size: 0.875rem;
+    color: var(--text-2);
+  }
+  .tbl tr.is-us {
+    background: rgb(124 92 255 / 0.1);
+    box-shadow: inset 4px 0 0 var(--volt);
+  }
+  @media (max-width: 560px) {
+    .tbl table {
+      font-size: 0.875rem;
+    }
+    .tbl th,
+    .tbl td {
+      padding: 12px 10px;
+    }
+    .tbl th[scope='row'] {
+      width: 44%;
+    }
+    .tbl td {
+      font-size: 0.8125rem;
+    }
+  }
+  .sources {
+    margin-top: 16px;
+    font-size: 0.875rem;
+    color: var(--text-2);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .crow__bolt {
+      animation: none;
+    }
+  }
+</style>

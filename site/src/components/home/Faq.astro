@@ -1,0 +1,131 @@
+---
+import SectionHead from '../SectionHead.astro';
+import { faq } from '../../data/faq';
+import { url } from '../../lib/url';
+
+const items = faq(url);
+const half = Math.ceil(items.length / 2);
+const cols = [items.slice(0, half), items.slice(half)];
+---
+
+<section class="section section--alt faq" aria-labelledby="faq-title" id="faq">
+  <div class="wrap">
+    <SectionHead id="faq-title" index="09" kicker="FAQ">
+      <Fragment slot="title">Questions, <span class="grad-text">answered.</span></Fragment>
+    </SectionHead>
+    <div class="faq__cols">
+      {
+        cols.map((col) => (
+          <div class="faq__col">
+            {col.map((it) => (
+              <details class="qa" id={`faq-${it.id}`}>
+                <summary>
+                  <span class="qa__q">{it.q}</span>
+                  <span class="qa__icon" aria-hidden="true" />
+                </summary>
+                <div class="qa__a" set:html={it.a} />
+              </details>
+            ))}
+          </div>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<style>
+  .faq__cols {
+    display: grid;
+    gap: 14px;
+  }
+  .faq__col {
+    display: grid;
+    gap: 14px;
+    align-content: start;
+  }
+  .qa {
+    border: 2px solid var(--card-border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    transition: box-shadow 200ms var(--ease-out);
+  }
+  .qa[open] {
+    box-shadow: var(--shadow-hard);
+  }
+  .qa summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 60px;
+    padding: 14px 18px 14px 22px;
+    cursor: pointer;
+    list-style: none;
+    font-weight: 750;
+    font-size: 1.06rem;
+    letter-spacing: -0.01em;
+    border-radius: calc(var(--radius) - 2px);
+  }
+  .qa summary::-webkit-details-marker {
+    display: none;
+  }
+  .qa summary:focus-visible {
+    outline-offset: -2px;
+  }
+  .qa__icon {
+    position: relative;
+    flex: none;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--surface-3);
+    transition:
+      transform 260ms var(--ease-spring),
+      background-color 200ms;
+  }
+  .qa__icon::before,
+  .qa__icon::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 12px;
+    height: 2.5px;
+    margin: -1.25px 0 0 -6px;
+    border-radius: 2px;
+    background: var(--text);
+  }
+  .qa__icon::after {
+    transform: rotate(90deg);
+  }
+  .qa[open] .qa__icon {
+    transform: rotate(45deg);
+    background: var(--zap);
+  }
+  .qa[open] .qa__icon::before,
+  .qa[open] .qa__icon::after {
+    background: var(--ink);
+  }
+  .qa__a {
+    padding: 0 22px 20px;
+    color: var(--text-2);
+  }
+  .qa__a :global(p + p),
+  .qa__a :global(ul + p) {
+    margin-top: 0.7em;
+  }
+  .qa__a :global(ul) {
+    padding-left: 1.2em;
+    display: grid;
+    gap: 4px;
+  }
+  .qa__a :global(strong) {
+    color: var(--text);
+  }
+  @media (min-width: 900px) {
+    .faq__cols {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+    }
+  }
+</style>

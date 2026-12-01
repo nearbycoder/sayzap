@@ -1,0 +1,91 @@
+---
+import { url } from '../../lib/url';
+import { PRICE, RELEASE } from '../../config';
+---
+
+<section class="cta" aria-labelledby="cta-title">
+  <div class="wrap cta__inner">
+    <p class="sticker cta__sticker">Free {RELEASE.prerelease ? 'beta' : 'download'} · v{RELEASE.version}</p>
+    <h2 id="cta-title" class="cta__title">Hold a key.<br />Say it. <span class="cta__zap">Zap.</span></h2>
+    <p class="cta__lede">Try every feature free for 14 days on Windows, macOS or Linux. No account needed.</p>
+    <div class="cta__oses">
+      <a class="btn btn--lg cta__os" href={url('download/#macos')}>macOS</a>
+      <a class="btn btn--lg cta__os" href={url('download/#windows')}>Windows</a>
+      <a class="btn btn--lg cta__os" href={url('download/#linux')}>Linux</a>
+    </div>
+    <p class="cta__buy">
+      Ready to keep it? <a href={url('buy/')}>Buy once for {PRICE.launchLabel}</a>
+      <s class="cta__was"><span class="sr-only">regular price </span>{PRICE.regularLabel}</s>
+    </p>
+  </div>
+</section>
+
+<style>
+  .cta {
+    position: relative;
+    padding-block: clamp(72px, 10vw, 140px);
+    /* Deep enough that white body text stays ≥ 4.5:1 across the whole gradient. */
+    background:
+      radial-gradient(50% 70% at 12% 15%, rgb(124 92 255 / 0.55), transparent 70%),
+      radial-gradient(45% 60% at 92% 85%, rgb(255 77 141 / 0.35), transparent 70%),
+      linear-gradient(120deg, #4527d0, #8a2bc2 55%, #b0175e);
+    color: #fff;
+    border-top: 2px solid var(--ink);
+    overflow: hidden;
+    text-align: center;
+  }
+  .cta__inner {
+    display: grid;
+    justify-items: center;
+    gap: 22px;
+  }
+  .cta__sticker {
+    transform: rotate(-4deg);
+  }
+  .cta__title {
+    font-size: clamp(3rem, 1.4rem + 7vw, 7rem);
+    line-height: 0.88;
+    letter-spacing: -0.055em;
+    color: #fff;
+    text-shadow: 4px 4px 0 var(--ink);
+  }
+  .cta__zap {
+    color: var(--zap);
+  }
+  .cta__lede {
+    font-size: var(--fs-lede);
+    max-width: 36rem;
+    color: #fff;
+  }
+  .cta__oses {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+  }
+  .cta__os {
+    --btn-bg: var(--paper);
+    --btn-fg: var(--ink);
+    --btn-border: var(--ink);
+    --btn-shadow: 3px 3px 0 var(--ink);
+    min-width: 150px;
+  }
+  .cta__os:hover {
+    --btn-bg: var(--zap);
+    box-shadow: 5px 5px 0 var(--ink);
+  }
+  .cta__buy {
+    font-weight: 600;
+  }
+  .cta__buy a {
+    color: #fff;
+    font-weight: 800;
+    text-decoration-color: var(--zap);
+    text-decoration-thickness: 3px;
+  }
+  .cta__was {
+    margin-left: 6px;
+    opacity: 0.9;
+    text-decoration-color: var(--zap);
+  }
+</style>

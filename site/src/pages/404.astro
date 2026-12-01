@@ -1,0 +1,80 @@
+---
+import Base from '../layouts/Base.astro';
+import { url } from '../lib/url';
+---
+
+<Base title="Page not found" description="This page doesn’t exist. Try the Sayzap home page or downloads." noindex>
+  <section class="nf">
+    <div class="wrap nf__inner">
+      <div class="flat" aria-hidden="true">
+        {Array.from({ length: 29 }, (_, i) => <i style={`--i:${i}`} />)}
+      </div>
+      <p class="eyebrow">Error 404</p>
+      <h1 class="nf__title">We heard <span class="grad-text">nothing.</span></h1>
+      <p class="lede">This page doesn’t exist — or it moved while nobody was listening.</p>
+      <div class="nf__links">
+        <a class="btn btn--zap btn--lg" href={url('')}>Take me home</a>
+        <a class="btn btn--lg" href={url('download/')}>Download Sayzap</a>
+      </div>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .nf {
+    padding-block: clamp(48px, 10vw, 140px);
+  }
+  .nf__inner {
+    display: grid;
+    justify-items: center;
+    gap: 22px;
+    text-align: center;
+  }
+  .nf__title {
+    font-size: clamp(3rem, 1.6rem + 6vw, 6.4rem);
+    line-height: 0.9;
+    letter-spacing: -0.05em;
+  }
+  .flat {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 90px;
+    margin-bottom: 8px;
+  }
+  .flat i {
+    display: block;
+    width: 6px;
+    height: 100%;
+    border-radius: 6px;
+    background: var(--grad-wave);
+    background-size: 2900% 100%;
+    background-position: calc(var(--i) * 100% / 28) 0;
+    transform: scaleY(0.06);
+    animation: blip 3.2s var(--ease-out) calc(var(--i) * 0.035s) infinite;
+  }
+  @keyframes blip {
+    0%,
+    70%,
+    100% {
+      transform: scaleY(0.06);
+    }
+    76% {
+      transform: scaleY(0.9);
+    }
+    82% {
+      transform: scaleY(0.2);
+    }
+  }
+  .nf__links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .flat i {
+      animation: none;
+    }
+  }
+</style>

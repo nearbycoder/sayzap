@@ -1,0 +1,73 @@
+---
+/**
+ * The Sayzap mark (assets/brand/sayzap-icon.svg), inlined so it can be themed and sized freely.
+ * `uid` keeps gradient ids unique when the mark appears more than once on a page.
+ */
+interface Props {
+  size?: number;
+  uid?: string;
+  wordmark?: boolean;
+  class?: string;
+}
+const { size = 34, uid = 'a', wordmark = true, class: className = '' } = Astro.props;
+const g = `sz-bg-${uid}`;
+const gl = `sz-glow-${uid}`;
+---
+
+<span class:list={['logo', className]}>
+  <svg
+    class="logo__mark"
+    width={size}
+    height={size}
+    viewBox="100 100 824 824"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <defs>
+      <linearGradient id={g} x1="0.08" y1="0.04" x2="0.92" y2="0.98">
+        <stop offset="0" stop-color="#7C5CFF"></stop>
+        <stop offset="0.58" stop-color="#C14BE6"></stop>
+        <stop offset="1" stop-color="#FF4D8D"></stop>
+      </linearGradient>
+      <radialGradient id={gl} cx="0.5" cy="0.42" r="0.6">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"></stop>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"></stop>
+      </radialGradient>
+    </defs>
+    <rect x="100" y="100" width="824" height="824" rx="186" fill={`url(#${g})`}></rect>
+    <rect x="100" y="100" width="824" height="824" rx="186" fill={`url(#${gl})`}></rect>
+    <g fill="#FFFFFF" class="logo__bars">
+      <rect x="236" y="436" width="64" height="152" rx="32"></rect>
+      <rect x="340" y="352" width="64" height="320" rx="32"></rect>
+      <rect x="620" y="352" width="64" height="320" rx="32"></rect>
+      <rect x="724" y="436" width="64" height="152" rx="32"></rect>
+    </g>
+    <path
+      d="M571 250 L433 538 L506 538 L455 774 L595 474 L520 474 Z"
+      fill="#FFD23F"
+      stroke="#FFD23F"
+      stroke-width="22"
+      stroke-linejoin="round"></path>
+  </svg>
+  {wordmark && <span class="logo__word">sayzap</span>}
+</span>
+
+<style>
+  .logo {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--text);
+  }
+  .logo__mark {
+    flex: none;
+    filter: drop-shadow(2px 2px 0 rgb(15 14 20 / 0.9));
+  }
+  .logo__word {
+    font-weight: 800;
+    font-size: 1.6rem;
+    letter-spacing: -0.05em;
+    line-height: 1;
+    padding-bottom: 0.08em;
+  }
+</style>

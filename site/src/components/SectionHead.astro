@@ -1,0 +1,25 @@
+---
+interface Props {
+  id: string;
+  index: string;
+  kicker: string;
+  center?: boolean;
+}
+const { id, index, kicker, center = false } = Astro.props;
+---
+
+<header class:list={['section-head', center && 'section-head--center']}>
+  <p class="eyebrow"><span class="sh-index mono">{index}</span> {kicker}</p>
+  <h2 id={id} class="h2"><slot name="title" /></h2>
+  {Astro.slots.has('default') && <div class="lede"><slot /></div>}
+</header>
+
+<style>
+  .sh-index {
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: var(--text);
+    color: var(--bg);
+    letter-spacing: 0.04em;
+  }
+</style>

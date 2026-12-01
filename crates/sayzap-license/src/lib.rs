@@ -94,6 +94,8 @@ pub enum LicenseError {
     OldMajor { key: u8, app: u8 },
     #[error("The email address is too long.")]
     EmailTooLong,
+    #[error("This is a test license key, which only works in test builds. Buy a license to activate this copy.")]
+    TestKey,
 }
 
 /// Trims, lower-cases and caps an email the way both signers do.
