@@ -18,10 +18,18 @@ export const PRICE = {
 /** Checkout/license service. Build-time only — never overridable at runtime. */
 export const API_BASE: string = (import.meta.env.PUBLIC_API_BASE || 'http://localhost:4340').replace(/\/+$/, '');
 
+/**
+ * Where people reach support. Until the support mailbox exists (`supportEmailLive` in
+ * site.json), public pages point to the GitHub issues page instead of a placeholder address.
+ */
+export const SUPPORT = site.supportEmailLive
+  ? { href: `mailto:${site.supportEmail}`, label: site.supportEmail }
+  : { href: site.supportUrl, label: 'GitHub issues' };
+
 export const LINKS = {
   releases: `https://github.com/${release.repo}/releases`,
   repo: `https://github.com/${release.repo}`,
-  support: `mailto:${site.supportEmail}`,
+  support: SUPPORT.href,
 };
 
 /** Competitor prices as listed on their own pages (docs/brand.md, checked Nov 30, 2026). */

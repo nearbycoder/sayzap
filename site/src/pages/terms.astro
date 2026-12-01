@@ -1,6 +1,6 @@
 ---
 import Legal from '../layouts/Legal.astro';
-import { SITE } from '../config';
+import { SITE, SUPPORT } from '../config';
 import { url } from '../lib/url';
 
 const placeholders = [
@@ -116,6 +116,6 @@ const placeholders = [
   <h2>13. Contact</h2>
   <p>
     <span class="placeholder">[Company legal name]</span>, <span class="placeholder">[Registered address]</span> ·
-    <a href={`mailto:${SITE.supportEmail}`}>{SITE.supportEmail}</a>
+    <a href={SUPPORT.href}>{SUPPORT.label}</a>
   </p>
 </Legal>

@@ -11,7 +11,10 @@ export interface FaqItem {
 }
 
 export function faq(url: (path: string) => string): FaqItem[] {
-  const email = `<a href="mailto:${site.supportEmail}">${site.supportEmail}</a>`;
+  // Until the support mailbox exists, point to the public GitHub issues page instead.
+  const contact = site.supportEmailLive
+    ? `Email <a href="mailto:${site.supportEmail}">${site.supportEmail}</a> from your purchase address.`
+    : `Contact us via <a href="${site.supportUrl}">GitHub issues</a> (don’t post your key there).`;
   return [
     {
       id: 'subscription',
@@ -76,7 +79,7 @@ export function faq(url: (path: string) => string): FaqItem[] {
     {
       id: 'refunds',
       q: 'Can I get a refund?',
-      a: `<p>Yes — within ${site.refundDays} days of purchase, no questions asked. Email ${email} from your purchase address. <a href="${url('refund/')}">Refund policy</a>.</p>`,
+      a: `<p>Yes — within ${site.refundDays} days of purchase, no questions asked. ${contact} <a href="${url('refund/')}">Refund policy</a>.</p>`,
     },
     {
       id: 'privacy',

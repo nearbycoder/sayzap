@@ -1,6 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
-import { PRICE, SITE, LINKS } from '../config';
+import { PRICE, SITE, LINKS, SUPPORT } from '../config';
 import { url } from '../lib/url';
 ---
 
@@ -133,8 +133,8 @@ import { url } from '../lib/url';
         <div class="refund">
           <p class="refund__t"><span aria-hidden="true">↺</span> {SITE.refundDays}-day refund, no questions asked</p>
           <p class="small muted">
-            Changed your mind? Email <a href={LINKS.support}>{SITE.supportEmail}</a> within {SITE.refundDays} days of
-            purchase and we’ll refund you in full. <a href={url('refund/')}>Refund policy</a>.
+            Changed your mind? {SITE.supportEmailLive ? 'Email' : 'Contact us via'} <a href={LINKS.support}>{SUPPORT.label}</a> within
+            {SITE.refundDays} days of purchase and we’ll refund you in full. <a href={url('refund/')}>Refund policy</a>.
           </p>
         </div>
         <p class="small muted">

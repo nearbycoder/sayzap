@@ -1,6 +1,6 @@
 ---
 import Base from './Base.astro';
-import { LEGAL_DRAFT, SITE } from '../config';
+import { LEGAL_DRAFT, SITE, SUPPORT } from '../config';
 import { url } from '../lib/url';
 
 interface Props {
@@ -47,7 +47,7 @@ const others = [
         <h1 class="legal__title">{title}</h1>
         <p class="legal__meta mono">
           Effective date: <span class="placeholder">[Effective date]</span> · Questions:
-          <a href={`mailto:${SITE.supportEmail}`}>{SITE.supportEmail}</a>
+          <a href={SUPPORT.href}>{SUPPORT.label}</a>
         </p>
       </header>
 

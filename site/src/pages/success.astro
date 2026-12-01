@@ -1,6 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
-import { SITE, LINKS } from '../config';
+import { SITE, LINKS, SUPPORT } from '../config';
 import { url } from '../lib/url';
 ---
 
@@ -104,7 +104,7 @@ import { url } from '../lib/url';
           <button type="button" class="btn btn--zap" data-retry>Check again</button>
           <a class="btn" href={url('recover/')}>Recover by email</a>
         </div>
-        <p class="small muted">Still nothing after a few minutes? Email <a href={LINKS.support}>{SITE.supportEmail}</a>.</p>
+        <p class="small muted">Still nothing after a few minutes? {SITE.supportEmailLive ? 'Email' : 'Contact us via'} <a href={LINKS.support}>{SUPPORT.label}</a>.</p>
       </div>
 
       <!-- Payment failed / cancelled -->

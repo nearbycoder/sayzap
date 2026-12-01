@@ -1,6 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
-import { SITE, LINKS } from '../config';
+import { SITE, LINKS, SUPPORT } from '../config';
 import { url } from '../lib/url';
 ---
 
@@ -51,7 +51,11 @@ import { url } from '../lib/url';
         </div>
         <p class="form-error" data-error role="alert" hidden></p>
         <p class="small muted rec__help">
-          Nothing after 15 minutes? Email <a href={LINKS.support}>{SITE.supportEmail}</a> from your purchase address.
+          {SITE.supportEmailLive ? (
+            <>Nothing after 15 minutes? Email <a href={LINKS.support}>{SUPPORT.label}</a> from your purchase address.</>
+          ) : (
+            <>Nothing after 15 minutes? Contact us via <a href={LINKS.support}>{SUPPORT.label}</a> (don’t post your key there).</>
+          )}
           Haven’t bought yet? <a href={url('buy/')}>Get Sayzap</a>.
         </p>
       </form>

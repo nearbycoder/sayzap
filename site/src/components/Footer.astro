@@ -1,7 +1,7 @@
 ---
 import Logo from './Logo.astro';
 import { url } from '../lib/url';
-import { SITE, LINKS, LEGAL_DRAFT, COMPARISON, RELEASE } from '../config';
+import { SITE, LINKS, LEGAL_DRAFT, COMPARISON, RELEASE, SUPPORT } from '../config';
 
 const year = 2026;
 ---
@@ -35,7 +35,7 @@ const year = 2026;
         <h2 class="label">Support</h2>
         <ul role="list">
           <li><a href={url('recover/')}>Recover your key</a></li>
-          <li><a href={LINKS.support}>{SITE.supportEmail}</a></li>
+          <li><a href={LINKS.support}>{SUPPORT.label}</a></li>
           <li><a href={LINKS.releases} rel="noopener">Releases on GitHub</a></li>
           <li><a href={url('#faq')}>FAQ</a></li>
         </ul>

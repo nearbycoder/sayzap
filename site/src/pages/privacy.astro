@@ -1,6 +1,6 @@
 ---
 import Legal from '../layouts/Legal.astro';
-import { SITE } from '../config';
+import { SITE, SUPPORT } from '../config';
 
 const placeholders = [
   '[Company legal name]',
@@ -24,7 +24,7 @@ const placeholders = [
   <p>
     Sayzap is made by <span class="placeholder">[Company legal name]</span>, <span class="placeholder">[Registered address]</span>
     (“we”, “us”). This policy covers the Sayzap desktop app, this website, and the service that delivers license keys.
-    Contact: <a href={`mailto:${SITE.supportEmail}`}>{SITE.supportEmail}</a>.
+    Contact: <a href={SUPPORT.href}>{SUPPORT.label}</a>.
   </p>
 
   <h2>The short version</h2>
@@ -133,7 +133,7 @@ const placeholders = [
   <h2>4. Your rights</h2>
   <p>
     Depending on where you live, you may have the right to access, correct, delete or export your personal data, or to
-    object to how we use it. Email <a href={`mailto:${SITE.supportEmail}`}>{SITE.supportEmail}</a> from your purchase
+    object to how we use it. {SITE.supportEmailLive ? 'Email' : 'Contact us via'} <a href={SUPPORT.href}>{SUPPORT.label}</a> from your purchase
     address. If we delete your purchase record, we can no longer recover your key for you — but the key itself keeps
     working, because it’s verified offline. You can also complain to your local data protection authority.
   </p>
