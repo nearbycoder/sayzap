@@ -87,6 +87,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: linux-full
+          cache-on-failure: true
       # Tests run in the release profile so packaging reuses the same build.
       - name: Unit and headless UI tests
         run: cargo test --release --workspace --exclude sayzap-engine --exclude sayzap-whisper-sys
@@ -173,6 +174,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-full
+          cache-on-failure: true
       # Tests run in the release profile so packaging reuses the same build.
       - name: Unit and headless UI tests
         run: cargo test --release --workspace --exclude sayzap-engine --exclude sayzap-whisper-sys
@@ -272,6 +274,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: macos-full
+          cache-on-failure: true
       # Same target and profile as the packaging step's Apple silicon half, so it's built once.
       - name: Unit and headless UI tests
         run: cargo test --release --target aarch64-apple-darwin --workspace --exclude sayzap-engine --exclude sayzap-whisper-sys
