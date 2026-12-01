@@ -13,7 +13,7 @@ import {
   sendLicenseEmail,
 } from './fulfillment.ts';
 import { HttpError, errorMessage, ipBucket, json, jsonLogger, type Logger, preflight, readJsonObject, withCors } from './http.ts';
-import { deepLink } from './license.ts';
+import { activateUrl, deepLink } from './license.ts';
 import type { Mailer } from './mail/mailer.ts';
 import { recoveryEmail } from './mail/templates.ts';
 import type { LicenseRecord, LicenseStore } from './store.ts';
@@ -364,7 +364,7 @@ export function createService(deps: ServiceDeps): Service {
         const rendered = recoveryEmail({
           ...emailContext(config),
           email,
-          licenses: licenses.map((l) => ({ licenseKey: l.licenseKey, deepLink: deepLink(l.licenseKey), shortId: l.shortId, issuedAt: l.issuedAt, test: l.test })),
+          licenses: licenses.map((l) => ({ licenseKey: l.licenseKey, deepLink: deepLink(l.licenseKey), activateUrl: activateUrl(config.siteUrl, l.licenseKey), shortId: l.shortId, issuedAt: l.issuedAt, test: l.test })),
         });
         await mailer.send({ to: email, ...rendered, tag: 'recovery' });
         log.info('recover_email_sent', { licenses: licenses.length, provider: mailer.provider });

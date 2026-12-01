@@ -19,6 +19,8 @@ export interface LicenseEmailInput extends EmailContext {
   email: string;
   licenseKey: string;
   deepLink: string;
+  /** https page that opens the app (preferred in emails); falls back to `deepLink`. */
+  activateUrl?: string;
   shortId: string;
   test: boolean;
   major: number;
@@ -27,7 +29,7 @@ export interface LicenseEmailInput extends EmailContext {
 
 export interface RecoveryEmailInput extends EmailContext {
   email: string;
-  licenses: Array<{ licenseKey: string; deepLink: string; shortId: string; issuedAt: number; test: boolean }>;
+  licenses: Array<{ licenseKey: string; deepLink: string; activateUrl?: string; shortId: string; issuedAt: number; test: boolean }>;
 }
 
 const TAGLINE = "Say it. Zap. It's typed.";
@@ -121,7 +123,8 @@ export function licenseEmail(input: LicenseEmailInput): RenderedEmail {
     '',
     'ACTIVATE IN ONE CLICK',
     'With Sayzap installed, open this link:',
-    input.deepLink,
+    input.activateUrl ?? input.deepLink,
+    ...(input.activateUrl ? [`(Direct app link: ${input.deepLink})`] : []),
     '',
     'OR PASTE YOUR KEY',
     'Open Sayzap and paste the whole key:',
@@ -145,7 +148,7 @@ export function licenseEmail(input: LicenseEmailInput): RenderedEmail {
     `<h1 style="margin:0 0 16px;font-size:26px;line-height:1.2;font-weight:800;">You're in${greetingName ? `, ${escapeHtml(greetingName)}` : ''}!</h1>`,
     p(`Thanks for buying Sayzap. Your license unlocks ${escapeHtml(coverage(input))}. Keep this email: it's the backup of your key.`),
     p(
-      `<a href="${escapeHtml(input.deepLink)}" style="display:inline-block;background:#7C5CFF;color:#FFFFFF;text-decoration:none;font-weight:700;padding:14px 22px;border-radius:12px;">Activate Sayzap</a>`,
+      `<a href="${escapeHtml(input.activateUrl ?? input.deepLink)}" style="display:inline-block;background:#7C5CFF;color:#FFFFFF;text-decoration:none;font-weight:700;padding:14px 22px;border-radius:12px;">Activate Sayzap</a>`,
       'margin:0 0 20px;',
     ),
     p('Button not working? Open Sayzap and paste the whole key:', 'font-size:14px;color:#4A4458;'),
@@ -186,7 +189,7 @@ export function recoveryEmail(input: RecoveryEmailInput): RenderedEmail {
     '',
     intro,
     '',
-    ...blocks.flatMap((b) => [b.header, `Activate: ${b.deepLink}`, `Key: ${b.licenseKey}`, '']),
+    ...blocks.flatMap((b) => [b.header, `Activate: ${b.activateUrl ?? b.deepLink}`, `Key: ${b.licenseKey}`, '']),
     `Need the app? Download it: ${input.downloadUrl}`,
     '',
     "Didn't ask for this? Ignore this email. Your license is safe and nothing has changed.",
@@ -201,7 +204,7 @@ export function recoveryEmail(input: RecoveryEmailInput): RenderedEmail {
     p(escapeHtml(intro)),
     ...blocks.map(
       (b) => `<p style="margin:0 0 8px;font-weight:700;font-size:14px;">${escapeHtml(b.header)}</p>
-${p(`<a href="${escapeHtml(b.deepLink)}" style="display:inline-block;background:#7C5CFF;color:#FFFFFF;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:10px;font-size:14px;">Activate ${escapeHtml(b.shortId)}</a>`, 'margin:0 0 10px;')}
+${p(`<a href="${escapeHtml(b.activateUrl ?? b.deepLink)}" style="display:inline-block;background:#7C5CFF;color:#FFFFFF;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:10px;font-size:14px;">Activate ${escapeHtml(b.shortId)}</a>`, 'margin:0 0 10px;')}
 ${keyBlock(b.licenseKey)}`,
     ),
     p(`Need the app? <a href="${escapeHtml(input.downloadUrl)}" style="color:#7C5CFF;font-weight:700;">Download Sayzap</a>.`),

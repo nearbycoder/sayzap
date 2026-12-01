@@ -174,6 +174,11 @@ describe('license email content', () => {
     expect(email.text).toContain('Just reply to this email.');
     expect(email.text).not.toContain('TEST');
     expect(email.html).toContain(`href="${base.deepLink}"`);
+    // With the https activation page, the button goes there and the text keeps the direct link.
+    const viaSite = licenseEmail({ ...base, activateUrl: 'https://example.com/activate/#key=SZ1-AAA' });
+    expect(viaSite.html).toContain('href="https://example.com/activate/#key=SZ1-AAA"');
+    expect(viaSite.text).toContain('https://example.com/activate/#key=SZ1-AAA');
+    expect(viaSite.text).toContain(base.deepLink);
     expect(email.html).toContain(base.licenseKey);
     expect(email.html).toContain(`href="${base.downloadUrl}"`);
     expect(email.html).not.toMatch(/<img|<script|https?:\/\/(?!nearbycoder)/);

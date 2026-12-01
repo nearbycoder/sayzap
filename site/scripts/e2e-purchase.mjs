@@ -53,6 +53,17 @@ try {
   if (errors.length) log(`page errors: ${errors.join(' | ')}`);
   if (!/^SZ1-/.test(key) || !link.startsWith('sayzap://activate?key=')) throw new Error(`unexpected key/link: ${key} ${link}`);
   log(`key issued (${key.length} chars${test ? ', test key' : ''})`);
+
+  // The license email links to /activate/#key=… (email apps drop sayzap:// links): that page must
+  // show the key, point its button at the app, and clear the key from the address bar.
+  await page.goto(`${BASE}activate/#key=${encodeURIComponent(key)}`, { waitUntil: 'networkidle0' });
+  const act = await page.evaluate(() => ({
+    url: location.href,
+    key: document.querySelector('[data-key]')?.textContent,
+    href: document.querySelector('[data-deeplink]')?.getAttribute('href'),
+  }));
+  if (act.key !== key || act.href !== link || act.url.includes('#')) throw new Error(`activate page: ${JSON.stringify(act)}`);
+  log('email activation page: shows the key, opens the app, clears the fragment');
   console.log(JSON.stringify({ key, link, test }));
 } finally {
   await browser.close();

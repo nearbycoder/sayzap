@@ -3,7 +3,7 @@
 import { bytesToHex } from './bytes.ts';
 import type { Config } from './config.ts';
 import { isValidEmail, normalizeEmail } from './email.ts';
-import { deepLink, deriveLicenseId, publicKeyFromSeed, shortId, signLicense } from './license.ts';
+import { activateUrl, deepLink, deriveLicenseId, publicKeyFromSeed, shortId, signLicense } from './license.ts';
 import type { Mailer } from './mail/mailer.ts';
 import { licenseEmail } from './mail/templates.ts';
 import type { LicenseRecord, LicenseStore } from './store.ts';
@@ -122,6 +122,7 @@ export async function sendLicenseEmail(deps: { config: Config; mailer: Mailer },
     email: record.email,
     licenseKey: record.licenseKey,
     deepLink: deepLink(record.licenseKey),
+    activateUrl: activateUrl(deps.config.siteUrl, record.licenseKey),
     shortId: record.shortId,
     test: record.test,
     major: record.major,

@@ -6,6 +6,7 @@ import {
   base32Decode,
   base32Encode,
   decodeKeyText,
+  activateUrl,
   deepLink,
   deriveLicenseId,
   encodePayload,
@@ -211,6 +212,9 @@ describe('ids and links', () => {
 
   it('percent-encodes the key in deep links (a no-op for the key alphabet)', () => {
     expect(deepLink(' SZ1-ABC ')).toBe('sayzap://activate?key=SZ1-ABC');
+    // Emails link to the site's /activate/ page; the key stays in the fragment.
+    expect(activateUrl('https://example.com/sayzap-site/', ' SZ1-ABC ')).toBe('https://example.com/sayzap-site/activate/#key=SZ1-ABC');
+    expect(activateUrl('https://sayzap.app', 'a b')).toBe('https://sayzap.app/activate/#key=a%20b');
     expect(deepLink('a b&c')).toBe('sayzap://activate?key=a%20b%26c');
   });
 });

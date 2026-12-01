@@ -20,7 +20,7 @@ const base = `/${rawBase.replace(/^\/+|\/+$/g, '')}/`.replace(/^\/\/$/, '/');
 
 // Pages kept out of the sitemap (they also carry <meta name="robots" content="noindex">).
 // Legal pages stay out while they're drafts (src/data/site.json → "legalDraft").
-const NOINDEX = ['success/', '404/',...(siteData.legalDraft ? ['privacy/', 'terms/', 'refund/'] : [])];
+const NOINDEX = ['success/', 'activate/', '404/',...(siteData.legalDraft ? ['privacy/', 'terms/', 'refund/'] : [])];
 
 export default defineConfig({
   site: origin,

@@ -53,6 +53,15 @@ export function deepLink(key: string): string {
   return `sayzap://activate?key=${encodeURIComponent(key.trim())}`;
 }
 
+/**
+ * The https page that opens the app (`/activate/` on the site). Email apps often drop links with
+ * custom schemes, so emails link here; the key travels in the fragment, which browsers never send
+ * to the server.
+ */
+export function activateUrl(siteUrl: string, key: string): string {
+  return `${siteUrl.replace(/\/+$/, '')}/activate/#key=${encodeURIComponent(key.trim())}`;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Crockford Base32
 
