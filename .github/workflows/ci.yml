@@ -239,7 +239,12 @@ jobs:
           if (-not (Test-Path "$dir\sayzap-engine.exe")) { throw "engine missing" }
           $cmd = (Get-ItemProperty "HKCU:\Software\Classes\sayzap\shell\open\command").'(default)'
           if ($cmd -notmatch 'sayzap.exe') { throw "URL scheme not registered" }
+          # The installed binaries must load with the runtime DLLs shipped next to them.
           & "$dir\sayzap-engine.exe" --devices
+          if ($LASTEXITCODE -ne 0) { throw "installed engine didn't start (exit $LASTEXITCODE)" }
+          # A release app has no headless tooling: --list-scenes exits with 2 once it has loaded.
+          $p = Start-Process -FilePath "$dir\sayzap.exe" -ArgumentList "--list-scenes" -Wait -PassThru
+          if ($p.ExitCode -ne 2) { throw "installed app didn't start (exit $($p.ExitCode))" }
           Start-Process -Wait -FilePath "$dir\Uninstall.exe" -ArgumentList "/S"
           Start-Sleep 3
           if (Test-Path "$dir\sayzap.exe") { throw "uninstall left files" }
