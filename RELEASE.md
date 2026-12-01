@@ -29,7 +29,8 @@ A `v*` tag runs the full CI matrix (Linux, Windows, macOS) with all smoke tests 
 installers as workflow artifacts (`sayzap-linux`, `sayzap-windows`, `sayzap-macos`).
 
 To save macOS minutes when `main` already passed on Linux and Windows for the release commit, run
-the workflow by hand with **Only macOS** instead of tagging (`gh workflow run CI -f only_macos=true`).
+the workflow by hand for macOS only instead of tagging (`gh workflow run CI -f platforms=macos`). The same
+input reruns a single platform after a platform-specific fix (`-f platforms=linux`).
 
 ## Keys and secrets
 

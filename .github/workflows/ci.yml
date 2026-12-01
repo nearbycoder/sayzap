@@ -13,14 +13,11 @@ on:
     paths-ignore: ["site/**", "service/**", "**/*.md", "docs/**"]
   workflow_dispatch:
     inputs:
-      macos:
-        description: "Also build macOS"
-        type: boolean
-        default: true
-      only_macos:
-        description: "Only macOS (Linux and Windows already passed for this commit)"
-        type: boolean
-        default: false
+      platforms:
+        description: "Which full builds to run (e.g. only the one that failed, or macOS once per release)"
+        type: choice
+        options: [all, linux, windows, macos, linux+windows]
+        default: all
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -52,7 +49,7 @@ jobs:
 
   linux:
     name: Linux build, test, package
-    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || (github.event_name == 'workflow_dispatch' && !inputs.only_macos)
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || (github.event_name == 'workflow_dispatch' && (inputs.platforms == 'all' || contains(inputs.platforms, 'linux')))
     needs: quick
     runs-on: ubuntu-22.04
     timeout-minutes: 90
@@ -131,7 +128,7 @@ jobs:
 
   windows:
     name: Windows build, test, package
-    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || (github.event_name == 'workflow_dispatch' && !inputs.only_macos)
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || (github.event_name == 'workflow_dispatch' && (inputs.platforms == 'all' || contains(inputs.platforms, 'windows')))
     needs: quick
     runs-on: windows-2022
     timeout-minutes: 120
@@ -261,7 +258,7 @@ jobs:
 
   macos:
     name: macOS build, test, package
-    if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && (inputs.macos || inputs.only_macos))
+    if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && (inputs.platforms == 'all' || inputs.platforms == 'macos'))
     needs: quick
     runs-on: macos-latest
     timeout-minutes: 90
