@@ -5,7 +5,10 @@
 set -euo pipefail
 dir="$1"
 exe="$dir/sayzap-engine"; [[ -f "$exe.exe" ]] && exe="$exe.exe"
-work="${RUNNER_TEMP:-/tmp}/sayzap-smoke"; mkdir -p "$work"
+tmp="${RUNNER_TEMP:-/tmp}"
+# Git Bash on Windows: use a POSIX path (RUNNER_TEMP is D:\a\_temp).
+command -v cygpath >/dev/null 2>&1 && tmp=$(cygpath -u "$tmp")
+work="$tmp/sayzap-smoke"; mkdir -p "$work"
 phrase="Please move the meeting to Thursday afternoon."
 wav="$work/clip.wav"
 case "$(uname -s)" in
@@ -15,7 +18,8 @@ case "$(uname -s)" in
 esac
 model="$work/ggml-base-q5_1.bin"
 if [[ ! -f "$model" ]]; then curl -fsSL -o "$model" "$WHISPER_BASE_URL"; fi
-sum=$( (sha256sum "$model" 2>/dev/null || shasum -a 256 "$model") | cut -d' ' -f1)
+# Hash from stdin: with a file argument, sha256sum escapes some paths and prefixes the hash with "\".
+sum=$( (sha256sum < "$model" 2>/dev/null || shasum -a 256 < "$model") | cut -d' ' -f1)
 [[ "$sum" == "$WHISPER_BASE_SHA256" ]] || { echo "model checksum mismatch: $sum"; exit 1; }
 echo "== devices"; "$exe" --devices 2>&1 | grep -Ev '^(ggml_|load_backend)' || true
 transcribe() {
