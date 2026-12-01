@@ -72,7 +72,7 @@ Architecture: amd64
 Installed-Size: $INSTALLED
 Depends: libc6 (>= 2.35), libgcc-s1, libstdc++6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libasound2 | libasound2t64, libx11-6, libxcursor1, libxi6, libxrandr2
 Recommends: libvulkan1, mesa-vulkan-drivers, xdg-desktop-portal
-Maintainer: Sayzap <support@sayzap.app>
+Maintainer: Sayzap <nearbycoder@users.noreply.github.com>
 Homepage: https://nearbycoder.github.io/sayzap-site/
 Description: On-device voice dictation for any app
  Hold a key, speak, and clean punctuated text appears in whatever app has
