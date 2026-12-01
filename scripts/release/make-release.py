@@ -42,7 +42,7 @@ def main():
     a = ap.parse_args()
 
     tag = "v" + a.version
-    date = datetime.date.today().isoformat()
+    date = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
     notes = open(a.notes).read().strip() if a.notes else f"Sayzap {a.version}"
     missing = [f for f, *_ in FILES if not os.path.exists(os.path.join(a.dir, f))]
     if missing:

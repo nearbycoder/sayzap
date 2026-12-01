@@ -94,7 +94,10 @@ publish a detached GPG signature of `SHA256SUMS.txt`.)
 3. Commit `site/src/data/release.json` and the changelog and push to `main`; the Site workflow
    rebuilds the site and publishes it to the `sayzap-site` repo, whose Pages workflow deploys it.
 4. Smoke-check: the download page links resolve, an older build sees the update (About →
-   Check for updates), and the checksums match.
+   Check for updates), and the checksums match. `cargo run -p sayzap-core --example
+   verify_manifest -- release/update-manifest.json` checks the signature with the key compiled
+   into that build (use the release build's `SAYZAP_UPDATE_PUBLIC_KEY`), and
+   `cargo test -p sayzap-core published_release -- --ignored` checks the published release.
 
 Drop the pre-release flag (`--final`) once installers are signed and notarized.
 
