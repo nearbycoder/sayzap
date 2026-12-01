@@ -59,8 +59,8 @@ cargo run --release -p sayzap
 
 # Windows / Linux (Vulkan with CPU fallback; backends load at runtime)
 cargo build --release -p sayzap-engine --features vulkan,dynamic-backends
-scripts/stage-engine.sh target/release target/release   # puts the ggml backends next to the engine
-cargo run --release -p sayzap
+scripts/stage-engine.sh target/release target/engine     # the engine plus its ggml libraries and backends
+SAYZAP_ENGINE=target/engine/sayzap-engine cargo run --release -p sayzap
 ```
 
 `SAYZAP_HOME=/some/dir` keeps settings, history and models in one folder (handy for testing).
