@@ -9,9 +9,9 @@ Copy and visual tokens follow [`docs/brand.md`](../docs/brand.md). Real app scre
 | Command | What it does |
 | --- | --- |
 | `npm install` | Install dependencies (Node ≥ 22.12). |
-| `npm run dev` | Dev server on **http://localhost:4321/sayzap-site/**. |
+| `npm run dev` | Dev server on `http://localhost:4321/sayzap-site/`. |
 | `npm run build` | Static build into `dist/` (includes `.nojekyll`, sitemap, `robots.txt`, WebP twins, OG/icon PNGs). |
-| `npm run preview` | Serve `dist/` on **http://localhost:4322/sayzap-site/**. |
+| `npm run preview` | Serve `dist/` on `http://localhost:4322/sayzap-site/`. |
 | `npm run lighthouse` | Lighthouse audit for `/`, `/download/`, `/changelog/` and `/privacy/`, mobile + desktop → `lighthouse/`. |
 | `npm run screenshots` | Headless-Chrome screenshots + overflow/error checks at 320, 390, 768 and 1440 px → `screenshots/`. |
 | `npm run social-preview` | Regenerate `../docs/images/social-preview.png` (1280×640). |

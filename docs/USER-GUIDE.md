@@ -117,6 +117,14 @@ Shows the installed version, MIT open-source links (GitHub repository, website, 
   <img alt="Sayzap About screen showing MIT license info, update checker, and third-party notices" src="images/about-light.png">
 </picture>
 
+### Native look across macOS, Windows, and Linux
+
+Sayzap adapts default shortcuts, GPU backend badges, and native window framing to each desktop OS:
+
+| macOS (live window, Metal) | Windows (Vulkan) | Linux (X11 / Wayland, Vulkan) |
+| --- | --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="images/macos-window-dark.png"><source media="(prefers-color-scheme: light)" srcset="images/macos-window-light.png"><img alt="Sayzap native macOS window" src="images/macos-window-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="images/windows-about-dark.png"><source media="(prefers-color-scheme: light)" srcset="images/windows-about-light.png"><img alt="Sayzap rendered on Windows" src="images/windows-about-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="images/linux-home-dark.png"><source media="(prefers-color-scheme: light)" srcset="images/linux-home-light.png"><img alt="Sayzap rendered on Linux" src="images/linux-home-light.png"></picture> |
+
 ---
 
 ## Hotkeys & dictation modes

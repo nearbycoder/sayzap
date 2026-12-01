@@ -43,7 +43,7 @@ jobs:
       - name: Check Markdown links and image paths
         uses: lycheeverse/lychee-action@v2
         with:
-          args: --no-progress --include-fragments --exclude-path 'crates/sayzap-whisper-sys/vendor' --exclude-path 'site/node_modules' --exclude 'https://github.com/nearbycoder/sayzap/releases/latest/download/' --exclude 'https://github.com/nearbycoder/sayzap/releases/tag/' '**/*.md'
+          args: --no-progress --include-fragments --exclude-path 'crates/sayzap-whisper-sys/vendor' --exclude-path 'site/node_modules' --exclude '^http://localhost' --exclude 'https://github.com/nearbycoder/sayzap/releases/latest/download/' --exclude 'https://github.com/nearbycoder/sayzap/releases/tag/' '**/*.md'
           fail: true
       - uses: Swatinem/rust-cache@v2
         with:
@@ -91,11 +91,7 @@ jobs:
       - name: Unit and headless UI tests
         run: cargo test --release --workspace --exclude sayzap-engine --exclude sayzap-whisper-sys
       - name: Engine tests
-        # MSBuild's ExternalProject_Add for ggml-vulkan's vulkan-shaders-gen can intermittently race under --parallel;
-        # retry with -j 1 to reuse already-built objects if that happens.
-        run: |
-          cargo test --release -p sayzap-engine --features vulkan,dynamic-backends || \
-            cargo test --release -j 1 -p sayzap-engine --features vulkan,dynamic-backends
+        run: cargo test --release -p sayzap-engine --features vulkan,dynamic-backends
       - name: Package (AppImage + deb)
         run: packaging/linux/package.sh
         env:

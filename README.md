@@ -103,6 +103,41 @@ Pick your push-to-talk key, toggle shortcut, microphone input, language (`Auto` 
   <img alt="Sayzap Settings screen showing hotkey, language, GPU, insertion, HUD, history, and update options" src="docs/images/settings-light.png">
 </picture>
 
+### Native on macOS, Windows, and Linux
+
+One Rust + Rune codebase renders natively with **Metal** on macOS and **Vulkan** (or automatic CPU fallback) on Windows and Linux, adapting default hotkeys (`Right ⌥ Option` on macOS, `Right Ctrl` on Windows and Linux) and insertion APIs to each OS.
+
+<table>
+  <tr>
+    <th>macOS (native window, Metal)</th>
+    <th>Windows (Vulkan / DirectX)</th>
+    <th>Linux (X11 &amp; Wayland, Vulkan)</th>
+  </tr>
+  <tr>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/macos-window-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/macos-window-light.png">
+        <img alt="Sayzap running in a native macOS window with Metal acceleration and Right Option push-to-talk" src="docs/images/macos-window-light.png">
+      </picture>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/windows-about-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/windows-about-light.png">
+        <img alt="Sayzap rendered on Windows showing Vulkan acceleration, Windows session, and MIT open-source status" src="docs/images/windows-about-light.png">
+      </picture>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/linux-home-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/linux-home-light.png">
+        <img alt="Sayzap rendered on Linux showing Right Ctrl push-to-talk and Vulkan acceleration" src="docs/images/linux-home-light.png">
+      </picture>
+    </td>
+  </tr>
+</table>
+
 ---
 
 ## How it works
