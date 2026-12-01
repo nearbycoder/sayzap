@@ -293,6 +293,7 @@ jobs:
       - name: Package (universal .app + .dmg)
         run: packaging/macos/package.sh --arch universal
         env:
+          SAYZAP_BUILD_NUMBER: ${{ github.run_number }}
           SAYZAP_LICENSE_PUBLIC_KEY: ${{ vars.SAYZAP_LICENSE_PUBLIC_KEY }}
           SAYZAP_UPDATE_PUBLIC_KEY: ${{ vars.SAYZAP_UPDATE_PUBLIC_KEY }}
           MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
