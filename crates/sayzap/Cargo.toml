@@ -1,8 +1,33 @@
 [package]
 name = "sayzap"
+description = "Sayzap: hold a key, say it, zap — on-device dictation into any app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+default-run = "sayzap"
+
+[[bin]]
+name = "sayzap"
+path = "src/main.rs"
+
+[features]
+default = []
+hot = ["rune/hot"]
+# Release builds keep Rune's headless tooling (--snap/--tree/--script) for our UI tests and demos.
+tooling = ["rune/tooling"]
 
 [dependencies]
+sayzap-core.workspace = true
+sayzap-proto.workspace = true
+sayzap-license.workspace = true
+sayzap-platform.workspace = true
+rune = { workspace = true, features = ["native-file-dialog"] }
+rune-kit.workspace = true
+rune-notify.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+log.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

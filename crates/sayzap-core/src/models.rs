@@ -1,8 +1,11 @@
 //! The on-device model catalog, machine-based recommendations and a resumable, checksum-verified
 //! downloader. Every URL is pinned to a repository revision and every file to its SHA-256.
 
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::Read;
+#[cfg(feature = "net")]
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+#[cfg(feature = "net")]
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use sha2::{Digest, Sha256};
@@ -280,6 +283,7 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
     Ok(hex::encode(h.finalize()))
 }
 
+#[cfg(feature = "net")]
 /// Downloads `spec` into `dir`, resuming a previous partial download, verifying the SHA-256.
 /// `progress(done, total)` is called as bytes arrive. Blocking: run it on a worker thread.
 pub fn download(spec: &ModelSpec, dir: &Path, cancel: &AtomicBool, mut progress: impl FnMut(u64, u64)) -> Result<PathBuf, DownloadError> {
@@ -444,6 +448,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "net")]
     #[ignore = "network: downloads the 885 KB VAD model from Hugging Face"]
     fn downloads_and_resumes_the_vad_model() {
         let dir = tempfile::tempdir().unwrap();

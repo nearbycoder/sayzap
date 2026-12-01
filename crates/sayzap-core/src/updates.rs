@@ -96,6 +96,7 @@ pub enum Check {
     NewMajor(Manifest),
 }
 
+#[cfg(feature = "net")]
 /// Asks GitHub for recent releases, picks the newest one that has a signed manifest, verifies it
 /// and compares versions. Blocking; run off the UI thread.
 pub fn check(repo: &str, current: &str, include_prereleases: bool, key: &VerifyingKey) -> Result<Check, UpdateError> {
