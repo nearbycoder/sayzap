@@ -222,6 +222,13 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sayzap-windows
+          path: |
+            packaging/out/Sayzap-Windows-x64-Setup.exe
+            packaging/out/Sayzap-Windows-x64-portable.zip
+          if-no-files-found: error
       - name: Smoke test — packaged engine transcribes real speech
         run: scripts/ci/smoke-engine.sh packaging/out/Sayzap
       - name: Smoke test — headless UI renders (WARP)
@@ -229,6 +236,7 @@ jobs:
           cargo build --release -p sayzap --features tooling
           scripts/ci/smoke-ui.sh target/release/sayzap.exe packaging/out/screens-windows
       - name: Smoke test — typing and pasting into a real Win32 edit control
+        timeout-minutes: 5
         run: cargo test -p sayzap-platform --release --test insert_windows -- --ignored --nocapture
       - name: Smoke test — installer installs and uninstalls silently
         shell: pwsh
@@ -248,13 +256,6 @@ jobs:
           Start-Process -Wait -FilePath "$dir\Uninstall.exe" -ArgumentList "/S"
           Start-Sleep 3
           if (Test-Path "$dir\sayzap.exe") { throw "uninstall left files" }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sayzap-windows
-          path: |
-            packaging/out/Sayzap-Windows-x64-Setup.exe
-            packaging/out/Sayzap-Windows-x64-portable.zip
-          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:

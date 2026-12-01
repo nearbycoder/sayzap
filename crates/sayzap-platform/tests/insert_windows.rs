@@ -15,6 +15,11 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    // The Alt tap that lets the test take the foreground would otherwise open the window menu,
+    // a modal loop inside DispatchMessage that never returns to the test.
+    if msg == WM_SYSCOMMAND && (w & 0xFFF0) == SC_KEYMENU as usize {
+        return 0;
+    }
     unsafe { DefWindowProcW(hwnd, msg, w, l) }
 }
 
@@ -41,6 +46,12 @@ fn edit_text(edit: HWND) -> String {
 #[test]
 #[ignore = "needs an interactive desktop session"]
 fn types_and_pastes_into_a_real_edit_control() {
+    // A hung desktop (focus, menus, clipboard) must fail the test, not stall CI.
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(60));
+        eprintln!("insert_windows: timed out after 60 s");
+        std::process::exit(1);
+    });
     unsafe {
         let hinst = GetModuleHandleW(std::ptr::null());
         let class = wide("SayzapInsertTest");
