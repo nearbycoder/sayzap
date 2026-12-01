@@ -5,6 +5,7 @@
 mod controller;
 mod hud;
 mod logging;
+mod reel;
 mod scenes;
 mod shortcuts;
 mod state;
@@ -45,7 +46,7 @@ fn spec(init: fn() -> Ui) -> AppSpec<Ui> {
     }
 }
 
-fn on_open_url(ui: &mut Ui, url: &str, _tx: &mut Tx) {
+pub(crate) fn on_open_url(ui: &mut Ui, url: &str, _tx: &mut Tx) {
     // Only our own activation links; everything else is ignored.
     if let Some(key) = sayzap_license::key_from_deep_link(url) {
         ui.page = Page::License;
@@ -85,6 +86,13 @@ fn main() {
             std::process::exit(2);
         }
         return hud_preview();
+    }
+    if args.iter().any(|a| a == "--demo-reel") {
+        if rune::tooling::flags().is_empty() {
+            eprintln!("This build has no headless tooling; rebuild with `--features tooling`.");
+            std::process::exit(2);
+        }
+        return reel::run();
     }
     if is_headless(&args) {
         if rune::tooling::flags().is_empty() {

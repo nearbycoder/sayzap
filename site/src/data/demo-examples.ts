@@ -1,6 +1,8 @@
 /**
  * Scripted examples for the hero "hold to talk" demo. Nothing here is real speech recognition —
- * the demo replays these scripts (the optional mic toggle only drives the waveform).
+ * the demo replays these scripts (the optional mic toggle only drives the waveform). Each result
+ * is what the real app produced for the same words, spoken (macOS `say`) and run through the
+ * release engine: Whisper large-v3-turbo, the rule-based tidy pass, then Qwen3.5 2B in that style.
  *
  * `said` syntax, one token per space-separated word:
  *   ~word        a filler or self-correction the cleanup pass strikes out
@@ -32,32 +34,28 @@ export const EXAMPLES: DemoExample[] = [
     said: '~uh hi>Hi priya>Priya, thanks for the notes yesterday>yesterday. ~um could>Could we ~like move our call to thursday>Thursday at three>3 ~you ~know if that works>works?',
     rewrite: {
       kind: 'email',
-      lines: [
-        'Hi Priya,',
-        'Thanks for the notes yesterday! Could we move our call to Thursday at 3:00? Let me know if that works.',
-        'Best,',
-      ],
+      lines: ['Hi Priya,', 'Thanks for the notes yesterday. Could we move our call to Thursday at 3 if that works?'],
     },
   },
   {
     id: 'code',
     label: 'Code',
     style: 'Code comment',
-    said: '~um this>This retries the request ~like three>3 times with ~uh exponential backoff and then it gives up>up.',
+    said: '~um this>This retries the request ~like three times with ~uh exponential backoff>backoff, and then it gives up>up.',
     rewrite: {
       kind: 'code',
-      lines: ['// Retries the request 3 times with exponential', '// backoff, then gives up.'],
+      lines: ['// Retries the request three times with', '// exponential backoff, then gives up.'],
     },
   },
   {
     id: 'notes',
     label: 'Notes',
     style: 'Notes (bullets)',
-    said: '~okay ~so groceries>Groceries: ~um oat milk>milk, coffee beans ~the dark>(dark roast>roast), ~uh limes>limes, and ~like ~you ~know tortillas>tortillas.',
+    said: '~okay ~so groceries>Groceries, ~um oat milk, dark roast coffee beans, ~uh limes, and ~like ~you ~know tortillas.',
     rewrite: {
       kind: 'bullets',
       title: 'Groceries',
-      lines: ['Oat milk', 'Coffee beans (dark roast)', 'Limes', 'Tortillas'],
+      lines: ['Oat milk', 'Dark roast coffee beans', 'Limes', 'Tortillas'],
     },
   },
 ];

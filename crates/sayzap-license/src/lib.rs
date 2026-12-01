@@ -247,10 +247,13 @@ pub fn key_from_deep_link(link: &str) -> Option<String> {
     if path.trim_end_matches('/') != "activate" {
         return None;
     }
-    query.split('&').find_map(|pair| {
-        let (k, v) = pair.split_once('=')?;
-        (k == "key").then(|| percent_decode(v))
-    })
+    query
+        .split('&')
+        .find_map(|pair| {
+            let (k, v) = pair.split_once('=')?;
+            (k == "key").then(|| percent_decode(v).trim().to_string())
+        })
+        .filter(|key| !key.is_empty())
 }
 
 fn percent_decode(s: &str) -> String {
@@ -377,6 +380,14 @@ mod tests {
             let data: Vec<u8> = (0..len).map(|i| (i * 37 + 11) as u8).collect();
             assert_eq!(base32_decode(&base32_encode(&data)).unwrap(), data);
         }
+    }
+
+    #[test]
+    fn deep_links_need_a_key() {
+        assert_eq!(key_from_deep_link("sayzap://activate?key="), None);
+        assert_eq!(key_from_deep_link("sayzap://activate?key=%20"), None);
+        assert_eq!(key_from_deep_link("sayzap://activate"), None);
+        assert_eq!(key_from_deep_link("https://example.com/activate?key=SZ1-0"), None);
     }
 
     #[test]

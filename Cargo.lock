@@ -3908,7 +3908,7 @@ dependencies = [
 
 [[package]]
 name = "sayzap"
-version = "1.0.0"
+version = "1.0.0-beta.1"
 dependencies = [
  "chrono",
  "crossbeam-channel",
@@ -3931,7 +3931,7 @@ dependencies = [
 
 [[package]]
 name = "sayzap-core"
-version = "1.0.0"
+version = "1.0.0-beta.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3954,7 +3954,7 @@ dependencies = [
 
 [[package]]
 name = "sayzap-engine"
-version = "1.0.0"
+version = "1.0.0-beta.1"
 dependencies = [
  "crossbeam-channel",
  "encoding_rs",
@@ -3967,7 +3967,7 @@ dependencies = [
 
 [[package]]
 name = "sayzap-eval"
-version = "1.0.0"
+version = "1.0.0-beta.1"
 dependencies = [
  "hound",
  "sayzap-core",
@@ -3976,14 +3976,14 @@ dependencies = [
 
 [[package]]
 name = "sayzap-icongen"
-version = "1.0.0"
+version = "1.0.0-beta.1"
 dependencies = [
  "png 0.17.16",
 ]
 
 [[package]]
 name = "sayzap-keygen"
-version = "1.0.0"
+version = "1.0.0-beta.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3996,7 +3996,7 @@ dependencies = [
 
 [[package]]
 name = "sayzap-license"
-version = "1.0.0"
+version = "1.0.0-beta.1"
 dependencies = [
  "ed25519-dalek",
  "hex",
@@ -4007,7 +4007,7 @@ dependencies = [
 
 [[package]]
 name = "sayzap-platform"
-version = "1.0.0"
+version = "1.0.0-beta.1"
 dependencies = [
  "arboard",
  "cpal",
@@ -4026,7 +4026,7 @@ dependencies = [
 
 [[package]]
 name = "sayzap-proto"
-version = "1.0.0"
+version = "1.0.0-beta.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4034,7 +4034,7 @@ dependencies = [
 
 [[package]]
 name = "sayzap-whisper-sys"
-version = "1.0.0"
+version = "1.0.0-beta.1"
 dependencies = [
  "cc",
  "llama-cpp-sys-2",

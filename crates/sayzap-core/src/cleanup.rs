@@ -28,8 +28,8 @@ fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
     cell.get_or_init(|| Regex::new(pattern).expect("valid regex"))
 }
 
-/// English hesitation sounds. Words like "like" and "you know" are left to the language model:
-/// they're fillers only some of the time.
+/// English hesitation sounds. "Like" and "you know" are only treated as fillers when they're set
+/// off by commas; anywhere else they're left to the language model (they're often real words).
 // Case-sensitive on purpose: "Erm" is a filler, "ERM" is an acronym.
 const FILLERS: &str = r"(?:[Uu]h+m*|[Uu]m+|[Ee]r+m+|[Ee]r+|[Aa]h+|[Ee]h+|[Hh]m+|[Mm]h*m+|[Uu]hm+)";
 
@@ -46,6 +46,7 @@ pub fn tidy(input: &str, opts: &TidyOptions) -> String {
     if opts.remove_fillers && english {
         t = remove_fillers(&t);
         t = collapse_stutters(&t);
+        t = apply_corrections(&t);
     }
     for r in opts.replacements {
         t = apply_replacement(&t, r);
@@ -73,39 +74,138 @@ fn spoken_commands(t: &str) -> String {
     t.into_owned()
 }
 
+/// Sentence-ish openers whose comma stays when a filler follows ("Well, um, I think" → "Well, I think").
+const DISCOURSE: &[&str] = &["well", "so", "okay", "ok", "yes", "yeah", "no", "oh", "now", "anyway", "actually", "right", "alright", "hey", "hi", "hello", "dear", "thanks", "first", "also"];
+/// Words a comma never follows, so commas around a filler after them were only ever the filler's
+/// ("could we, like, move" → "could we move", "and, um, limes" → "and limes").
+const BINDING: &[&str] = &[
+    "and", "or", "but", "nor", "so", "because", "then", "if", "that", "the", "a", "an", "to", "of", "with", "for", "in", "on", "at",
+    "from", "by", "into", "is", "was", "are", "were", "be", "been", "i", "we", "you", "they", "he", "she", "it", "my", "our", "your",
+    "their", "this", "these", "those", "can", "could", "should", "would", "will", "might", "must", "do", "did", "have", "has", "had",
+    "just", "really", "very", "maybe", "think",
+];
+
+fn wrapped_pattern() -> String {
+    // A run of fillers, each set off by commas: ", um, " / ", like, you know, ".
+    format!(r",\s*(?:(?:\b{FILLERS}\b|\blike\b|\byou know\b)[.…]*\s*,\s*)+")
+}
+
 fn remove_fillers(t: &str) -> String {
-    static MID: OnceLock<Regex> = OnceLock::new();
     static START: OnceLock<Regex> = OnceLock::new();
+    static OPENER: OnceLock<Regex> = OnceLock::new();
+    static SENTENCE: OnceLock<Regex> = OnceLock::new();
     static END: OnceLock<Regex> = OnceLock::new();
-    // ", um," → "," ; " uh " → " "
-    let mid = re(&MID, &format!(r"(,?)\s*\b{FILLERS}\b[,.…]*(\s|$)"));
-    let start = re(&START, &format!(r"(?m)^\s*\b{FILLERS}\b[,.…]*\s*"));
-    let end = re(&END, &format!(r",?\s*\b{FILLERS}\b\s*([.?!])"));
-    let t = start.replace_all(t, "");
-    let t = end.replace_all(&t, "$1").into_owned();
-    // ", uh," wrapped in commas: drop the filler and both commas ("we should, uh, go" → "we should
-    // go"), unless the comma belongs to a discourse marker ("Well, um, I think" → "Well, I think").
-    const DISCOURSE: &[&str] = &["well", "so", "okay", "ok", "yes", "yeah", "no", "oh", "now", "anyway", "actually", "right", "alright", "hey", "hi", "hello", "first", "also", "and", "but"];
-    let src = t.clone();
-    let t = mid.replace_all(&t, |c: &regex::Captures| {
-        let whole = c.get(0).unwrap();
-        let had_comma_before = !c[1].is_empty();
-        let followed_by_comma = whole.as_str().trim_end().ends_with(',');
-        let tail = &c[2];
-        if !had_comma_before {
-            return tail.to_string();
-        }
-        let prev_word = src[..whole.start()].split_whitespace().last().unwrap_or("").trim_matches(|ch: char| !ch.is_alphanumeric()).to_lowercase();
-        if DISCOURSE.contains(&prev_word.as_str()) || !followed_by_comma {
-            format!(",{tail}")
-        } else {
-            tail.to_string()
-        }
-    });
-    // A removed filler can leave ", ," or ",." behind.
+    static WRAPPED: OnceLock<Regex> = OnceLock::new();
+    static MID: OnceLock<Regex> = OnceLock::new();
     static DOUBLE: OnceLock<Regex> = OnceLock::new();
+    let start = re(&START, &format!(r"(?m)^\s*\b{FILLERS}\b[,.…]*\s*"));
+    // "Okay, so, groceries…" — a throat-clearing opener at the very start.
+    let opener = re(&OPENER, r"^(?i:okay|ok|alright|all right),?\s+(?i:so)\b,?\s+");
+    // "…yesterday. Um, could we" → "…yesterday. Could we"
+    let sentence = re(&SENTENCE, &format!(r#"([.?!…]["”’']?\s+){FILLERS}\b[,.…]*\s+(\p{{Ll}})"#));
+    let end = re(&END, &format!(r",?\s*\b{FILLERS}\b\s*([.?!])"));
+    let wrapped = re(&WRAPPED, &wrapped_pattern());
+    // Bare hesitations: " uh " → " ", "so uh, we" → "so we"
+    let mid = re(&MID, &format!(r"\s*\b{FILLERS}\b[,.…]*(\s|$)"));
+
+    let t = start.replace_all(t, "");
+    let t = opener.replace(&t, "");
+    let t = sentence.replace_all(&t, |c: &regex::Captures| format!("{}{}", &c[1], c[2].to_uppercase()));
+    let t = end.replace_all(&t, "$1").into_owned();
+    let src = t.clone();
+    let t = wrapped.replace_all(&t, |c: &regex::Captures| {
+        let m = c.get(0).unwrap();
+        if keeps_comma(&src, m.start(), m.end()) { ", ".to_string() } else { " ".to_string() }
+    });
+    let t = mid.replace_all(&t, "$1");
+    // A removed filler can leave ", ," or ",." behind.
     let t = re(&DOUBLE, r",\s*([,.?!])").replace_all(&t, "$1");
     t.into_owned()
+}
+
+/// Whether the commas around a removed filler should leave one comma behind.
+fn keeps_comma(t: &str, start: usize, end: usize) -> bool {
+    let sentence_start = t[..start].rfind(['.', '?', '!', '\n']).map_or(0, |i| i + 1);
+    let sentence_end = t[end..].find(['.', '?', '!', '\n']).map_or(t.len(), |i| end + i);
+    let before: Vec<&str> = t[sentence_start..start].split_whitespace().collect();
+    let word = |w: &str| w.trim_matches(|ch: char| !ch.is_alphanumeric()).to_lowercase();
+    // "Well, um," / "Hi Priya, um," — the comma belongs to the opener.
+    if before.len() <= 3 && before.first().is_some_and(|w| DISCOURSE.contains(&word(w).as_str())) {
+        return true;
+    }
+    if before.last().is_some_and(|w| BINDING.contains(&word(w).as_str())) {
+        return false;
+    }
+    // In a list ("oat milk, coffee, uh, limes") the comma separates items; elsewhere the commas
+    // were only there because of the filler.
+    static WRAPPED: OnceLock<Regex> = OnceLock::new();
+    let rest = re(&WRAPPED, &wrapped_pattern()).replace_all(&t[sentence_start..sentence_end], " ");
+    rest.matches(',').count() >= 2
+}
+
+/// Applies spoken self-corrections between two words of the same kind: "Tuesday, no wait,
+/// Wednesday" → "Wednesday", "at 3, sorry, 4" → "at 4", "tell Maya, I mean, Priya" → "tell Priya".
+/// Anything less clear-cut is left for the language model.
+fn apply_corrections(t: &str) -> String {
+    static CORRECTION: OnceLock<Regex> = OnceLock::new();
+    let r = re(
+        &CORRECTION,
+        r"\b([\p{L}\p{N}][\p{L}\p{N}:']*)([,.;]?)\s+((?i:no,?\s+wait|wait,?\s+no|sorry|i\s+mean|or\s+rather|actually|no))([,.;]?)\s+([\p{L}\p{N}][\p{L}\p{N}:']*)\b",
+    );
+    let mut out = t.to_string();
+    for _ in 0..3 {
+        let src = out.clone();
+        let next = r.replace_all(&src, |c: &regex::Captures| {
+            let (a, marker, b) = (&c[1], c[3].to_lowercase(), &c[5]);
+            let a_start = c.get(1).unwrap().start();
+            let sentence_start = src[..a_start].trim_end().is_empty() || src[..a_start].trim_end().ends_with(['.', '?', '!', '\n']);
+            // A bare "no" only counts when it's set off by commas: "Tuesday, no, Wednesday".
+            let bare_no = marker == "no" && (c[2].is_empty() || c[4].is_empty());
+            match (kind(a, sentence_start), kind(b, false)) {
+                (Some(x), Some(y)) if x == y && !bare_no => {
+                    if a.chars().next().is_some_and(char::is_uppercase) {
+                        let mut ch = b.chars();
+                        ch.next().map(|f| f.to_uppercase().collect::<String>() + ch.as_str()).unwrap_or_default()
+                    } else {
+                        b.to_string()
+                    }
+                }
+                _ => c[0].to_string(),
+            }
+        });
+        if next == src {
+            break;
+        }
+        out = next.into_owned();
+    }
+    out
+}
+
+/// What kind of word a correction swaps: day, month, number/time, or a name.
+fn kind(w: &str, sentence_start: bool) -> Option<u8> {
+    const DAYS: &[&str] = &["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "today", "tomorrow", "yesterday", "tonight"];
+    const MONTHS: &[&str] = &["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+    const NUMBERS: &[&str] = &[
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen",
+        "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty",
+        "ninety", "hundred", "thousand", "million", "noon", "midnight", "half",
+    ];
+    let l = w.to_lowercase();
+    if DAYS.contains(&l.as_str()) {
+        return Some(1);
+    }
+    // "May" and "March" are also words; only capitalized, mid-sentence ones count as months.
+    if MONTHS.contains(&l.as_str()) && w.chars().next().is_some_and(char::is_uppercase) {
+        return Some(2);
+    }
+    let digits = l.trim_end_matches(['%']).trim_end_matches("am").trim_end_matches("pm");
+    if NUMBERS.contains(&l.as_str()) || (!digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit() || c == ':' || c == '.') && digits.chars().next().is_some_and(|c| c.is_ascii_digit())) {
+        return Some(3);
+    }
+    // A name: capitalized, not shouting, not the sentence's first word, not "I".
+    let mut chars = w.chars();
+    let proper = chars.next().is_some_and(char::is_uppercase) && w.chars().count() >= 2 && chars.all(|c| !c.is_uppercase());
+    (proper && !sentence_start).then_some(4)
 }
 
 fn collapse_stutters(t: &str) -> String {
@@ -236,6 +336,46 @@ mod tests {
         assert_eq!(t("Hmm. Let me think about it"), "Let me think about it");
         assert_eq!(t("The umbrella is under the erm table"), "The umbrella is under the table");
         assert_eq!(t("Ahh, okay"), "Okay");
+    }
+
+    #[test]
+    fn fillers_in_lists_keep_the_list_commas() {
+        assert_eq!(
+            t("Okay, so, groceries, um, oat milk, coffee beans, dark roast, uh, limes, and, like, you know, tortillas."),
+            "Groceries, oat milk, coffee beans, dark roast, limes, and tortillas."
+        );
+        assert_eq!(t("We need milk, eggs, and, um, bread."), "We need milk, eggs, and bread.");
+    }
+
+    #[test]
+    fn comma_wrapped_like_and_you_know_are_fillers() {
+        assert_eq!(t("Could we, like, move our call to Thursday?"), "Could we move our call to Thursday?");
+        assert_eq!(t("This retries the request, like, three times with backoff, and then it gives up."), "This retries the request three times with backoff, and then it gives up.");
+        assert_eq!(t("It was, you know, pretty good."), "It was pretty good.");
+        assert_eq!(t("I like apples and you know it."), "I like apples and you know it.");
+        assert_eq!(t("Hi Priya, um, thanks for the notes."), "Hi Priya, thanks for the notes.");
+    }
+
+    #[test]
+    fn sentence_start_fillers_keep_capitals() {
+        assert_eq!(t("Thanks for the notes. Um, could we talk?"), "Thanks for the notes. Could we talk?");
+        assert_eq!(t("Okay so the plan is simple."), "The plan is simple.");
+        assert_eq!(t("Okay, sounds good."), "Okay, sounds good.");
+    }
+
+    #[test]
+    fn same_kind_self_corrections_apply() {
+        assert_eq!(t("We can ship it Tuesday, no wait, Wednesday."), "We can ship it Wednesday.");
+        assert_eq!(t("We should ship the beta on Monday. No wait, Tuesday. Let me know."), "We should ship the beta on Tuesday. Let me know.");
+        assert_eq!(t("Let's meet at 3, sorry, 4pm."), "Let's meet at 4pm.");
+        assert_eq!(t("Tell Maya, I mean, Priya about it."), "Tell Priya about it.");
+        assert_eq!(t("Ten, I mean, eleven people are coming."), "Eleven people are coming.");
+        assert_eq!(t("Tuesday, no, Wednesday works."), "Wednesday works.");
+        // Not the same kind of word, or not clearly a correction: left alone.
+        assert_eq!(t("Is it ready, no, not yet."), "Is it ready, no, not yet.");
+        assert_eq!(t("I'm sorry I mean it."), "I'm sorry I mean it.");
+        assert_eq!(t("Tuesday no Wednesday"), "Tuesday no Wednesday");
+        assert_eq!(t("OK, sorry, I missed that."), "OK, sorry, I missed that.");
     }
 
     #[test]

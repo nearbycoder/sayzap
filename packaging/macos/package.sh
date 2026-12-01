@@ -72,7 +72,10 @@ cp crates/sayzap-whisper-sys/vendor/whisper.cpp/LICENSE "$APP/Contents/Resources
 cp crates/sayzap/assets/fonts/OFL-*.txt "$APP/Contents/Resources/licenses/"
 cp packaging/EULA.txt "$APP/Contents/Resources/licenses/" 2>/dev/null || true
 
-sed -e "s/@VERSION@/$VERSION/g" -e "s/@BUILD@/$BUILD/g" packaging/macos/Info.plist > "$APP/Contents/Info.plist"
+# CFBundleShortVersionString must be numeric ("1.0.0"); the pre-release tag stays in the
+# version string the app shows and the update check compares.
+SHORT_VERSION=${VERSION%%-*}
+sed -e "s/@VERSION@/$SHORT_VERSION/g" -e "s/@BUILD@/$BUILD/g" packaging/macos/Info.plist > "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 echo "==> signing"

@@ -189,7 +189,7 @@ pub fn row_item(p: &Paint, key: &str, label: &str, detail: Option<&str>, control
 }
 
 pub fn toggle_row(p: &Paint, key: &str, label: &str, detail: Option<&str>, on: bool, flip: impl Fn(&mut crate::state::Ui) + 'static) -> El {
-    let sw = rune_kit::Switch::new(on).label(label.to_string()).hide_label().on_toggle(flip).build(&p.k);
+    let sw = rune_kit::Switch::new(on).label(label.to_string()).hide_label().on_toggle(flip).build(&p.k).key(format!("{key}-switch"));
     row_item(p, key, label, detail, sw)
 }
 
@@ -255,16 +255,23 @@ pub fn link(p: &Paint, key: &str, label: &str, f: impl Fn(&mut crate::state::Ui,
 }
 
 pub fn note(p: &Paint, key: &str, message: &str, tint: Color) -> El {
+    note_with(p, key, message, tint, None)
+}
+
+/// A tinted note, optionally with its fix-it button inside on the right.
+pub fn note_with(p: &Paint, key: &str, message: &str, tint: Color, action: Option<El>) -> El {
     row().key(key.to_string())
         .w_full()
         .gap(10.0)
         .padding(12.0)
+        .center_y()
         .radius(radius::MD)
         .fill(tint.alpha(if p.dark { 0.14 } else { 0.10 }))
         .border(p.hair, tint.alpha(0.35))
         .role("note")
-        .child(el().key("dot").size(8.0, 8.0).mt(5.0).radius(4.0).fill(tint).a11y_hidden())
-        .child(text(message.to_string()).key("note-text").grow(1.0).shrink().wrap().font(BODY).color(p.t.text))
+        .child(el().key("dot").size(8.0, 8.0).radius(4.0).fill(tint).a11y_hidden())
+        .child(text(message.to_string()).key("note-text").grow(1.0).shrink().min_w(0.0).wrap().font(BODY).color(p.t.text))
+        .children(action)
 }
 
 /// A thin progress bar (0…1).

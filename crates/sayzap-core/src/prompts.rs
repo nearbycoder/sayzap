@@ -33,8 +33,9 @@ fn style_rules(style: Style) -> &'static str {
              and numbers."
         }
         Style::Notes => {
-            "Turn it into concise notes: a bullet list using \"- \" with one idea per bullet. Drop fillers and hedging; keep \
-             every fact, name, date and number. Apply self-corrections."
+            "Turn it into concise notes: a bullet list using \"- \" with one idea per bullet. When the speaker lists items, \
+             give each item its own bullet, under a short heading line ending in a colon if they named the list. Drop fillers \
+             and hedging; keep every fact, name, date and number. Apply self-corrections."
         }
         Style::CodeComment => {
             "Turn it into concise code comment text: technical, clear, present tense. Keep identifiers, file names, numbers \
@@ -69,17 +70,26 @@ fn examples(style: Style) -> &'static [(&'static str, &'static str)] {
         ],
         Style::Chat => &[
             ("yeah sounds good uh I'll be there at like seven", "Yeah sounds good, I'll be there at seven"),
-            ("Lunch at noon tomorrow? No wait, one works better for me.", "Lunch at one tomorrow? Works better for me"),
+            ("can we do lunch at noon tomorrow no wait one", "Can we do lunch at one tomorrow?"),
             ("what time works for you tomorrow", "What time works for you tomorrow?"),
         ],
-        Style::Notes => &[(
-            "okay so for the launch we need the landing page done um the pricing is thirty nine no actually forty nine dollars and we still need to test on linux",
-            "- Landing page must be done for the launch\n- Pricing: $49\n- Still need to test on Linux",
-        )],
-        Style::CodeComment => &[(
-            "so this function um retries the request three times no wait five times with exponential backoff and then gives up",
-            "Retries the request five times with exponential backoff, then gives up.",
-        )],
+        Style::Notes => &[
+            (
+                "okay so for the launch we need the landing page done um the pricing is thirty nine no actually forty nine dollars and we still need to test on linux",
+                "- Landing page must be done for the launch\n- Pricing: $49\n- Still need to test on Linux",
+            ),
+            ("Packing list, passport, chargers, the blue jacket, and snacks for the train.", "Packing list:\n- Passport\n- Chargers\n- The blue jacket\n- Snacks for the train"),
+        ],
+        Style::CodeComment => &[
+            (
+                "so this function um retries the request three times no wait five times with exponential backoff and then gives up",
+                "Retries the request five times with exponential backoff, then gives up.",
+            ),
+            (
+                "This parses the config file, and if the file is missing then it just returns none.",
+                "Parses the config file; returns None if the file is missing.",
+            ),
+        ],
     }
 }
 

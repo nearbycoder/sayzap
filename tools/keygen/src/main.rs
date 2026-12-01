@@ -118,12 +118,16 @@ fn signing_key(spec: &str) -> Result<SigningKey> {
         Some(path) => std::fs::read_to_string(path).with_context(|| format!("reading {path}"))?,
         None => spec.to_owned(),
     };
-    let hex_text = hex_text
-        .lines()
-        .map(str::trim)
-        .find(|l| l.len() == 64 && l.chars().all(|c| c.is_ascii_hexdigit()))
-        .map(str::to_owned)
-        .unwrap_or(hex_text);
+    // A `keypair` JSON file, or a file/argument with the bare hex seed.
+    let from_json = serde_json::from_str::<serde_json::Value>(&hex_text).ok().and_then(|v| v["private_seed_hex"].as_str().map(str::to_owned));
+    let hex_text = from_json.unwrap_or_else(|| {
+        hex_text
+            .lines()
+            .map(str::trim)
+            .find(|l| l.len() == 64 && l.chars().all(|c| c.is_ascii_hexdigit()))
+            .map(str::to_owned)
+            .unwrap_or(hex_text)
+    });
     sayzap_license::signing_key_from_hex(&hex_text).context("expected a 64-character hex seed")
 }
 

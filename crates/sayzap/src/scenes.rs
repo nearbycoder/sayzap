@@ -71,7 +71,7 @@ pub fn demo_history() -> Vec<Entry> {
     ]
 }
 
-fn base(ui: &mut Ui) {
+pub fn base(ui: &mut Ui) {
     ui.onboarding = None;
     ui.settings = Settings { onboarding_done: true, stt_model: "whisper-turbo".into(), llm_model: "qwen3.5-2b".into(), ..Settings::default() };
     ui.snap = demo_snapshot();
@@ -166,7 +166,7 @@ pub fn about(ui: &mut Ui) {
     ui.snap.update = Some(UpdateView { version: "1.0.1".into(), notes: "Faster partials on Windows.".into(), url: String::new(), paid_upgrade: false });
 }
 
-fn onboarding(ui: &mut Ui, step: OnboardingStep) {
+pub fn onboarding(ui: &mut Ui, step: OnboardingStep) {
     base(ui);
     ui.settings.onboarding_done = false;
     ui.onboarding = Some(step);

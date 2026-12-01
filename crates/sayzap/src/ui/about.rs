@@ -11,9 +11,8 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
     let s = &ui.snap;
     let update: El = match (&s.update, &s.update_status) {
         (Some(u), _) if u.paid_upgrade => note(p, "update-note", &format!("Sayzap {} is out. It's a new major version, so it needs a new license.", u.version), p.volt),
-        (Some(u), _) => row().key("update-row").w_full().gap(10.0).center_y()
-            .child(note(p, "update-note", &format!("Sayzap {} is available.", u.version), p.mint))
-            .child(cta(p, "update-install", "Get the update", |ui: &mut Ui, _| ui.send(Cmd::InstallUpdate))),
+        (Some(u), _) => note_with(p, "update-note", &format!("Sayzap {} is available.", u.version), p.mint,
+            Some(cta(p, "update-install", "Get the update", |ui: &mut Ui, _| ui.send(Cmd::InstallUpdate)))),
         (None, Some(msg)) => text(msg.clone()).key("update-status").font(SMALL).color(p.muted()),
         _ => text("").key("update-status"),
     };

@@ -63,7 +63,7 @@ Remove-Item -Recurse -Force $portable
 
 Write-Host "==> installer"
 $setup = Join-Path (Resolve-Path $Out).Path "Sayzap-Windows-x64-Setup.exe"
-& makensis /V2 "/DVERSION=$version" "/DSRCDIR=$((Resolve-Path $stage).Path)" "/DOUTFILE=$setup" "/DROOT=$root" packaging\windows\installer.nsi
+& makensis /V2 "/DVERSION=$version" "/DVERSION_NUM=$(($version -split '-')[0]).0" "/DSRCDIR=$((Resolve-Path $stage).Path)" "/DOUTFILE=$setup" "/DROOT=$root" packaging\windows\installer.nsi
 if ($LASTEXITCODE) { throw "makensis failed" }
 if ($env:WINDOWS_SIGN_PFX_BASE64) {
   & $signtool.FullName sign /f $pfx /p $env:WINDOWS_SIGN_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $setup

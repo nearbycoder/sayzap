@@ -8,7 +8,8 @@ use rune::{Color, Cx, El, Live, LiveText, TextStyle, col, el, icon, row, text};
 
 use crate::ui::brand::{BOLT_FILLED, I_CHECK, I_LOCK, I_X};
 
-pub const SIZE: (f32, f32) = (460.0, 76.0);
+/// The overlay window; the pill is centred in it, and the spare transparent room holds its shadow.
+pub const SIZE: (f32, f32) = (520.0, 112.0);
 const BARS: usize = 28;
 const BAR_W: f32 = 3.0;
 const BAR_GAP: f32 = 2.6;
@@ -114,30 +115,52 @@ const MONO: TextStyle = TextStyle::new(12.0, 500.0).family(rune::Family::Mono);
 const PARTIAL: TextStyle = TextStyle::new(13.0, 450.0);
 
 pub fn view(h: &Hud, _cx: &mut Cx<Hud>) -> El {
+    pill(h)
+}
+
+/// The HUD's whole tree. It reads nothing from the context, so the website demo reel can place
+/// the very same pill inside its own scene.
+pub fn pill(h: &Hud) -> El {
     let ink = c("#15131C").alpha(0.94);
     let fg = c("#F6F3FB");
     let muted = c("#B9B2C8");
+    let style_chip = |s: &String| {
+        el().key("style-chip").h(22.0).px(8.0).center().radius(11.0).fill(Color::WHITE.alpha(0.10))
+            .child(text(s.clone()).key("style-label").font(TextStyle::new(11.0, 600.0)).color(muted))
+    };
+    // While listening with a live preview, the words get a line of their own under the waveform
+    // so a whole phrase stays readable.
+    let two_line = h.phase == Phase::Listening && !h.partial.is_empty();
     let content: El = match &h.phase {
         Phase::Hidden => return el().key("hud-empty").w_full().h_full(),
         Phase::Listening => {
             let dot = el().key("rec-dot").size(10.0, 10.0).radius(5.0).fill(c("#FF4D8D"))
                 .looping(rune::LoopSpec::opacity(1.1, 0.0, 0.35, 1.0))
                 .a11y_hidden();
-            let partial = (!h.partial.is_empty()).then(|| {
-                text(h.partial.clone()).key("partial").grow(1.0).shrink().min_w(0.0).truncate_head().font(PARTIAL).color(fg).live_region(rune::LiveRegion::Polite)
-            });
-            row().key("listening").gap(12.0).center_y().grow(1.0).min_w(0.0)
+            let top = row().key("listening").gap(12.0).center_y().w_full().min_w(0.0)
                 .child(dot)
                 .child(waveform(h))
-                .children(partial)
-                .children(h.partial.is_empty().then(|| text("Listening…").key("hint").grow(1.0).font(PARTIAL).color(muted)))
+                .child(if two_line {
+                    el().key("gap").grow(1.0)
+                } else {
+                    text("Listening…").key("hint").grow(1.0).shrink().min_w(0.0).truncate().font(PARTIAL).color(muted)
+                })
                 .children(h.locked.then(|| icon(&I_LOCK, 14.0).color(muted)))
                 .children(h.limit_left.map(|s| text(format!("{s}s left")).key("limit").font(MONO).color(c("#FF8A3D"))))
-                .child(text("0:00").key("elapsed").live_text(&h.elapsed).w(38.0).align(rune::Align::End).font(MONO).color(muted))
+                .children(h.style.as_ref().map(style_chip))
+                .child(text("0:00").key("elapsed").live_text(&h.elapsed).w(38.0).align(rune::Align::End).font(MONO).color(muted));
+            if two_line {
+                col().key("listening-lines").gap(7.0).w_full().min_w(0.0)
+                    .child(top)
+                    .child(text(h.partial.clone()).key("partial").w_full().min_w(0.0).truncate_head().font(PARTIAL).color(fg).live_region(rune::LiveRegion::Polite))
+            } else {
+                top
+            }
         }
         Phase::Working(label) => row().key("working").gap(12.0).center_y()
             .child(el().key("spin").size(18.0, 18.0).center().child(icon(&BOLT_FILLED, 16.0).color(c("#FFD23F"))).looping(rune::LoopSpec::opacity(0.7, 0.0, 0.4, 1.0)).a11y_hidden())
-            .child(text(label.clone()).key("working-label").font(LABEL).color(fg)),
+            .child(text(label.clone()).key("working-label").font(LABEL).color(fg))
+            .children(h.style.as_ref().map(style_chip)),
         Phase::Done(label) => row().key("done").gap(10.0).center_y()
             .child(el().key("ok").size(22.0, 22.0).radius(11.0).center().fill(c("#2EE6A6")).child(icon(&I_CHECK, 14.0).color(c("#0B3B2C"))).a11y_hidden())
             .child(text(label.clone()).key("done-label").font(LABEL).color(fg)),
@@ -145,27 +168,23 @@ pub fn view(h: &Hud, _cx: &mut Cx<Hud>) -> El {
             .child(el().key("err").size(22.0, 22.0).radius(11.0).center().fill(c("#FF8A3D")).child(icon(&I_X, 12.0).color(c("#3A1A06"))).a11y_hidden())
             .child(text(label.clone()).key("error-label").shrink().truncate().font(LABEL).color(fg)),
     };
-    let style = h.style.as_ref().filter(|_| matches!(h.phase, Phase::Listening | Phase::Working(_))).map(|s| {
-        el().key("style-chip").h(22.0).px(8.0).center().radius(11.0).fill(Color::WHITE.alpha(0.10))
-            .child(text(s.clone()).key("style-label").font(TextStyle::new(11.0, 600.0)).color(muted))
-    });
-    let max_w = SIZE.0 - 24.0;
+    let max_w = SIZE.0 - 40.0;
     col().key("hud").role("status").label("Sayzap").w_full().h_full().center().child(
         row().key("pill")
-            .h(48.0)
+            .min_h(48.0)
+            .py(if two_line { 11.0 } else { 0.0 })
             .max_w(max_w)
             .w_fit()
             .min_w(if h.phase == Phase::Listening { max_w } else { 0.0 })
-            .px(16.0)
+            .px(if two_line { 18.0 } else { 16.0 })
             .gap(12.0)
             .center_y()
             .radius(24.0)
             .fill(ink)
             .border(1.0, Color::WHITE.alpha(0.09))
-            .shadow(10.0, 28.0, Color::BLACK.alpha(0.35))
+            .shadow(8.0, 24.0, Color::BLACK.alpha(0.32))
             .motion(rune::tok::motion::SNAPPY)
-            .child(content)
-            .children(style),
+            .child(content),
     )
 }
 

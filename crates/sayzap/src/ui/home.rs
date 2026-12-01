@@ -48,23 +48,20 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
 
     let mut notes: Vec<El> = Vec::new();
     if s.mic == MicState::Denied {
-        notes.push(row().key("mic-note-row").w_full().gap(10.0).center_y()
-            .child(note(p, "mic-note", "Sayzap can't hear you: microphone access is off.", p.tangerine))
-            .child(button(p, "fix-mic", "Allow", false, |ui: &mut Ui, _| ui.send(Cmd::OpenPrivacy("microphone")))));
+        notes.push(note_with(p, "mic-note", "Sayzap can't hear you: microphone access is off.", p.tangerine,
+            Some(button(p, "fix-mic", "Allow", false, |ui: &mut Ui, _| ui.send(Cmd::OpenPrivacy("microphone"))))));
     }
     if !s.accessibility {
-        notes.push(row().key("ax-note-row").w_full().gap(10.0).center_y()
-            .child(note(p, "ax-note", "To type into other apps and hear the hold-to-talk key, turn on Sayzap in Accessibility settings.", p.tangerine))
-            .child(button(p, "fix-ax", "Open", false, |ui: &mut Ui, _| ui.send(Cmd::RequestAccessibility))));
+        notes.push(note_with(p, "ax-note", "To type into other apps and hear the hold-to-talk key, turn on Sayzap in Accessibility settings.", p.tangerine,
+            Some(button(p, "fix-ax", "Open", false, |ui: &mut Ui, _| ui.send(Cmd::RequestAccessibility)))));
     }
     if let Some(e) = &s.hotkey_error {
         notes.push(note(p, "hotkey-note", e, p.tangerine));
     }
     let stt_ready = s.engine.stt.is_some();
     if !stt_ready && s.downloads.is_empty() && s.engine.loading.is_empty() && !ui.settings.stt_model.is_empty() && !s.is_installed(&ui.settings.stt_model) {
-        notes.push(row().key("model-note-row").w_full().gap(10.0).center_y()
-            .child(note(p, "model-note", "The speech model isn't downloaded yet.", p.volt))
-            .child(button(p, "goto-models", "Get it", false, |ui: &mut Ui, _| ui.page = Page::Models)));
+        notes.push(note_with(p, "model-note", "The speech model isn't downloaded yet.", p.volt,
+            Some(button(p, "goto-models", "Get it", false, |ui: &mut Ui, _| ui.page = Page::Models))));
     }
     for (id, d) in &s.downloads {
         let name = sayzap_core::models::get(id).map(|m| m.name).unwrap_or("Model");

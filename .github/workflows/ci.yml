@@ -34,7 +34,7 @@ jobs:
     name: Core tests (Linux)
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: rustup toolchain install $RUST_VERSION --profile minimal && rustup default $RUST_VERSION
       - uses: Swatinem/rust-cache@v2
         with:
@@ -48,13 +48,13 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: System packages
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq build-essential cmake clang pkg-config libxkbcommon-dev libxkbcommon-x11-0 \
             libwayland-dev libasound2-dev libx11-dev libxi-dev libxtst-dev libxcursor1 libxrandr2 \
-            mesa-vulkan-drivers espeak-ng xvfb xterm xdotool dpkg-dev desktop-file-utils
+            mesa-vulkan-drivers libvulkan-dev espeak-ng xvfb xterm xdotool dpkg-dev desktop-file-utils
       - name: Vulkan SDK (cached)
         run: |
           VER=$(curl -fsSL https://vulkan.lunarg.com/sdk/latest/linux.json | python3 -c 'import sys,json;print(json.load(sys.stdin)["linux"])')
@@ -69,16 +69,20 @@ jobs:
             mkdir -p ~/vulkan-sdk
             curl -fsSL "https://sdk.lunarg.com/sdk/download/$VULKAN_VERSION/linux/vulkansdk-linux-x86_64-$VULKAN_VERSION.tar.xz" | tar -xJ -C ~/vulkan-sdk
           fi
+          # The SDK supplies headers and glslc; the loader library comes from libvulkan-dev (newer
+          # LunarG Linux tarballs don't ship one).
           echo "VULKAN_SDK=$HOME/vulkan-sdk/$VULKAN_VERSION/x86_64" >> $GITHUB_ENV
           echo "$HOME/vulkan-sdk/$VULKAN_VERSION/x86_64/bin" >> $GITHUB_PATH
+          echo "Vulkan_LIBRARY=/usr/lib/x86_64-linux-gnu/libvulkan.so" >> $GITHUB_ENV
       - run: rustup toolchain install $RUST_VERSION --profile minimal && rustup default $RUST_VERSION
       - uses: Swatinem/rust-cache@v2
         with:
           key: linux-full
+      # Tests run in the release profile so packaging reuses the same build.
       - name: Unit and headless UI tests
-        run: cargo test --workspace --exclude sayzap-engine --exclude sayzap-whisper-sys
+        run: cargo test --release --workspace --exclude sayzap-engine --exclude sayzap-whisper-sys
       - name: Engine tests
-        run: cargo test -p sayzap-engine --features vulkan,dynamic-backends
+        run: cargo test --release -p sayzap-engine --features vulkan,dynamic-backends
       - name: Package (AppImage + deb)
         run: packaging/linux/package.sh
         env:
@@ -125,7 +129,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Vulkan SDK version
         shell: pwsh
         run: |
@@ -157,10 +161,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-full
+      # Tests run in the release profile so packaging reuses the same build.
       - name: Unit and headless UI tests
-        run: cargo test --workspace --exclude sayzap-engine --exclude sayzap-whisper-sys
+        run: cargo test --release --workspace --exclude sayzap-engine --exclude sayzap-whisper-sys
       - name: Engine tests
-        run: cargo test -p sayzap-engine --features vulkan,dynamic-backends
+        run: cargo test --release -p sayzap-engine --features vulkan,dynamic-backends
       - name: Package (NSIS installer + portable zip)
         shell: pwsh
         run: packaging/windows/package.ps1
@@ -226,14 +231,17 @@ jobs:
     needs: quick
     runs-on: macos-14
     timeout-minutes: 90
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: rustup toolchain install $RUST_VERSION --profile minimal --target x86_64-apple-darwin && rustup default $RUST_VERSION
       - uses: Swatinem/rust-cache@v2
         with:
           key: macos-full
+      # Same target and profile as the packaging step's Apple silicon half, so it's built once.
       - name: Unit and headless UI tests
-        run: cargo test --workspace --exclude sayzap-engine --exclude sayzap-whisper-sys
+        run: cargo test --release --target aarch64-apple-darwin --workspace --exclude sayzap-engine --exclude sayzap-whisper-sys
       - name: Import signing certificate (when configured)
         if: env.MACOS_CERT_P12 != ''
         env:
@@ -259,8 +267,8 @@ jobs:
         run: scripts/ci/smoke-engine.sh packaging/out/Sayzap.app/Contents/MacOS
       - name: Smoke test — headless UI renders
         run: |
-          cargo build --release -p sayzap --features tooling
-          scripts/ci/smoke-ui.sh target/release/sayzap packaging/out/screens-macos
+          cargo build --release --target aarch64-apple-darwin -p sayzap --features tooling
+          scripts/ci/smoke-ui.sh target/aarch64-apple-darwin/release/sayzap packaging/out/screens-macos
       - uses: actions/upload-artifact@v4
         with:
           name: sayzap-macos

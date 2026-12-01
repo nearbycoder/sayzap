@@ -22,8 +22,8 @@ jobs:
       run:
         working-directory: service
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -42,6 +42,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: service-e2e
+      - name: Throwaway test keypair (never the production key)
+        working-directory: .
+        run: mkdir -p .dev-secrets && cargo run -q -p sayzap-keygen -- keypair > .dev-secrets/license-test-keypair.json
       - run: npm run e2e
       - run: npm run e2e:worker
       - name: Worker bundle (dry run, no deploy)

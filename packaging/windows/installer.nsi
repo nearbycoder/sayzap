@@ -1,5 +1,5 @@
 ; Sayzap per-user installer (no administrator rights needed).
-;   makensis /DVERSION=1.0.0 /DSRCDIR=<staged dir> /DOUTFILE=<setup.exe> /DROOT=<repo root> installer.nsi
+;   makensis /DVERSION=1.0.0-beta.1 /DVERSION_NUM=1.0.0.0 /DSRCDIR=<staged dir> /DOUTFILE=<setup.exe> /DROOT=<repo root> installer.nsi
 Unicode true
 SetCompressor /SOLID lzma
 RequestExecutionLevel user
@@ -15,7 +15,7 @@ OutFile "${OUTFILE}"
 InstallDir "$LOCALAPPDATA\Programs\Sayzap"
 InstallDirRegKey HKCU "Software\Sayzap" "InstallDir"
 BrandingText "Sayzap ${VERSION}"
-VIProductVersion "1.0.0.0"
+VIProductVersion "${VERSION_NUM}"
 VIAddVersionKey "ProductName" "Sayzap"
 VIAddVersionKey "FileDescription" "Sayzap installer"
 VIAddVersionKey "ProductVersion" "${VERSION}"
