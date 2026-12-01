@@ -133,9 +133,6 @@ impl Snapshot {
     pub fn is_installed(&self, id: &str) -> bool {
         self.installed.iter().any(|i| i == id)
     }
-    pub fn unlimited(&self) -> bool {
-        !matches!(self.license, Some(LicenseView::Free { .. }))
-    }
 }
 
 /// UI → controller.
@@ -144,8 +141,6 @@ pub enum Cmd {
     ApplySettings(Box<Settings>),
     /// Tray, toggle shortcut, or the in-app button.
     ToggleDictation,
-    StopDictation,
-    CancelDictation,
     Download(String),
     CancelDownload(String),
     DeleteModel(String),
@@ -159,7 +154,6 @@ pub enum Cmd {
     InstallUpdate,
     RequestAccessibility,
     RequestMicrophone,
-    RefreshPermissions,
     OpenPrivacy(&'static str),
     OpenUrl(String),
     RevealLogs,
@@ -274,9 +268,5 @@ impl Ui {
 
     pub fn toggle_popup(&mut self, key: &str) {
         self.popup = if self.popup_is(key) { None } else { Some(key.to_string()) };
-    }
-
-    pub fn last_sent(&self) -> Option<&Cmd> {
-        self.sent.last()
     }
 }

@@ -31,8 +31,6 @@ use crate::state::{Cmd, DownloadView, EngineStatus, LastResult, LicenseView, Mic
 use crate::tray::TraySlot;
 
 pub enum Msg {
-    Cmd(Cmd),
-    Key(KeyInput),
     Engine(Event),
     DownloadProgress(String, u64, u64),
     DownloadDone(String, Result<(), String>),
@@ -46,7 +44,6 @@ pub enum Msg {
 struct Active {
     id: u64,
     started: Instant,
-    locked: bool,
     app: Option<AppInfo>,
     style: Style,
     limit: Option<u64>,
@@ -330,8 +327,6 @@ impl Controller {
                     self.toggle.session_ended();
                 }
             },
-            Cmd::StopDictation => self.end(),
-            Cmd::CancelDictation => self.cancel(),
             Cmd::Download(id) => self.download(&id),
             Cmd::CancelDownload(id) => {
                 if let Some((cancel, _)) = self.downloads.remove(&id) {
@@ -416,7 +411,6 @@ impl Controller {
                     self.push();
                 }
             }
-            Cmd::RefreshPermissions => self.check_permissions(true),
             Cmd::OpenPrivacy(which) => sayzap_platform::open_privacy_settings(if which == "microphone" { sayzap_platform::PrivacyPane::Microphone } else { sayzap_platform::PrivacyPane::Accessibility }),
             Cmd::OpenUrl(url) => open_url(&url),
             Cmd::RevealLogs => open_path(&self.paths.logs),
@@ -623,7 +617,7 @@ impl Controller {
             }
         }
         self.stream_to.store(id, Ordering::Release);
-        self.session = Some(Active { id, started: Instant::now(), locked, app, style, limit });
+        self.session = Some(Active { id, started: Instant::now(), app, style, limit });
         if self.settings.sounds {
             sound::play(Cue::Start);
         }
@@ -1151,8 +1145,6 @@ impl Controller {
 
     fn on_msg(&mut self, m: Msg) {
         match m {
-            Msg::Cmd(c) => self.on_cmd(c),
-            Msg::Key(k) => self.on_key(k),
             Msg::Engine(ev) => self.on_engine(ev),
             Msg::DownloadProgress(id, done, total) => {
                 if let Some((_, d)) = self.downloads.get_mut(&id) {

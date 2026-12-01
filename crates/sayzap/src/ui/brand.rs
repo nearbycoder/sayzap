@@ -95,11 +95,8 @@ line_icon!(I_MIC, "sz-mic", r#"<rect x="5.8" y="1.8" width="4.4" height="7.6" rx
 line_icon!(I_BOLT, "sz-bolt", r#"<path d="M9 1.8 3.8 9h3.6L6.8 14.2 12.2 7H8.6z"/>"#);
 line_icon!(I_COPY, "sz-copy", r#"<rect x="5.3" y="5.3" width="8" height="8" rx="1.3"/><path d="M10.7 5.3V3.6c0-.7-.5-1.1-1.1-1.1H3.6c-.7 0-1.1.4-1.1 1.1v6c0 .7.4 1.1 1.1 1.1h1.7"/>"#);
 line_icon!(I_TRASH, "sz-trash", r#"<path d="M2.8 4.3h10.4M6.3 4.3V2.8h3.4v1.5M4.2 4.3l.6 8.8c0 .6.5 1 1.1 1h4.2c.6 0 1-.4 1.1-1l.6-8.8"/>"#);
-line_icon!(I_SEARCH, "sz-search", r#"<circle cx="7" cy="7" r="4.4"/><path d="m10.3 10.3 3.4 3.4"/>"#);
 line_icon!(I_CHECK, "sz-check", r#"<path d="m3.2 8.4 3 3 6.6-6.8"/>"#);
-line_icon!(I_DOWNLOAD, "sz-download", r#"<path d="M8 2.3v8M4.8 7.2 8 10.4l3.2-3.2M2.8 12.6h10.4"/>"#);
 line_icon!(I_LOCK, "sz-lock", r#"<rect x="3.2" y="7" width="9.6" height="6.8" rx="1.3"/><path d="M5.3 7V5.2a2.7 2.7 0 0 1 5.4 0V7"/>"#);
-line_icon!(I_PLUS, "sz-plus", r#"<path d="M8 3v10M3 8h10"/>"#);
 line_icon!(I_X, "sz-x", r#"<path d="m4 4 8 8M12 4l-8 8"/>"#);
 line_icon!(I_SHIELD, "sz-shield", r#"<path d="M8 1.9 3 3.8v4c0 3 2.1 5.1 5 6.3 2.9-1.2 5-3.3 5-6.3v-4z"/><path d="m5.8 8.1 1.6 1.6 3-3.1"/>"#);
 line_icon!(I_CHIP, "sz-chip", r#"<rect x="2.5" y="3.5" width="11" height="9" rx="1.5"/><path d="M5 9.8 7 7.6l1.6 1.4L11 6.2"/>"#);
