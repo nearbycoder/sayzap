@@ -216,4 +216,18 @@ mod tests {
         assert!(m.asset_for("windows", &["nsis"]).is_none());
         let _ = embedded_public_key();
     }
+
+    #[test]
+    #[ignore = "network: reads the published pre-releases on GitHub"]
+    fn published_release_has_a_valid_signed_manifest() {
+        let key = embedded_public_key();
+        match check(crate::RELEASES_REPO, "1.0.0-beta.0", true, &key) {
+            Ok(Check::Available(m)) => {
+                assert!(semver::Version::parse(&m.version).unwrap() >= semver::Version::parse("1.0.0-beta.1").unwrap());
+                assert!(m.assets.iter().any(|a| a.os == "macos") && m.assets.iter().any(|a| a.os == "windows") && m.assets.iter().any(|a| a.os == "linux"));
+                assert!(m.assets.iter().all(|a| a.sha256.len() == 64 && a.size > 0));
+            }
+            other => panic!("expected an update offer, got {other:?}"),
+        }
+    }
 }
