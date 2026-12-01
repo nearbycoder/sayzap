@@ -1,0 +1,273 @@
+name: CI
+
+# Private repo: Actions minutes are limited (macOS runners cost 10×, Windows 2×), so:
+# - every push/PR: quick Linux checks of the core crates (no GPU toolchains, no UI)
+# - main and tags: full Linux + Windows builds, tests, packages and smoke tests
+# - tags and manual runs: macOS too (day-to-day macOS builds happen locally)
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+    paths-ignore: ["site/**", "service/**", "**/*.md", "docs/**"]
+  pull_request:
+    paths-ignore: ["site/**", "service/**", "**/*.md", "docs/**"]
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: "Also build macOS"
+        type: boolean
+        default: true
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_VERSION: "1.99.1"
+  WHISPER_BASE_URL: https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin
+  WHISPER_BASE_SHA256: 422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898
+
+jobs:
+  quick:
+    name: Core tests (Linux)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install $RUST_VERSION --profile minimal && rustup default $RUST_VERSION
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: quick
+      - run: cargo test -p sayzap-license -p sayzap-core -p sayzap-proto
+
+  linux:
+    name: Linux build, test, package
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    needs: quick
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential cmake clang pkg-config libxkbcommon-dev libxkbcommon-x11-0 \
+            libwayland-dev libasound2-dev libx11-dev libxi-dev libxtst-dev libxcursor1 libxrandr2 \
+            mesa-vulkan-drivers espeak-ng xvfb xterm xdotool dpkg-dev desktop-file-utils
+      - name: Vulkan SDK (cached)
+        run: |
+          VER=$(curl -fsSL https://vulkan.lunarg.com/sdk/latest/linux.json | python3 -c 'import sys,json;print(json.load(sys.stdin)["linux"])')
+          echo "VULKAN_VERSION=$VER" >> $GITHUB_ENV
+      - uses: actions/cache@v4
+        with:
+          path: ~/vulkan-sdk
+          key: vulkan-sdk-linux-${{ env.VULKAN_VERSION }}
+      - name: Install Vulkan SDK
+        run: |
+          if [ ! -d ~/vulkan-sdk/$VULKAN_VERSION ]; then
+            mkdir -p ~/vulkan-sdk
+            curl -fsSL "https://sdk.lunarg.com/sdk/download/$VULKAN_VERSION/linux/vulkansdk-linux-x86_64-$VULKAN_VERSION.tar.xz" | tar -xJ -C ~/vulkan-sdk
+          fi
+          echo "VULKAN_SDK=$HOME/vulkan-sdk/$VULKAN_VERSION/x86_64" >> $GITHUB_ENV
+          echo "$HOME/vulkan-sdk/$VULKAN_VERSION/x86_64/bin" >> $GITHUB_PATH
+      - run: rustup toolchain install $RUST_VERSION --profile minimal && rustup default $RUST_VERSION
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-full
+      - name: Unit and headless UI tests
+        run: cargo test --workspace --exclude sayzap-engine --exclude sayzap-whisper-sys
+      - name: Engine tests
+        run: cargo test -p sayzap-engine --features vulkan,dynamic-backends
+      - name: Package (AppImage + deb)
+        run: packaging/linux/package.sh
+        env:
+          SAYZAP_LICENSE_PUBLIC_KEY: ${{ vars.SAYZAP_LICENSE_PUBLIC_KEY }}
+          SAYZAP_UPDATE_PUBLIC_KEY: ${{ vars.SAYZAP_UPDATE_PUBLIC_KEY }}
+      - name: Smoke test — engine from the .deb transcribes real speech
+        run: |
+          dpkg-deb -x packaging/out/Sayzap-Linux-amd64.deb "$RUNNER_TEMP/deb"
+          scripts/ci/smoke-engine.sh "$RUNNER_TEMP/deb/opt/sayzap"
+      - name: Smoke test — AppImage contents
+        run: |
+          cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/packaging/out/Sayzap-Linux-x86_64.AppImage" --appimage-extract >/dev/null
+          ls squashfs-root/usr/lib/sayzap
+          squashfs-root/usr/lib/sayzap/sayzap-engine --devices
+          desktop-file-validate squashfs-root/*.desktop
+      - name: Smoke test — headless UI renders (lavapipe)
+        env:
+          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+        run: |
+          cargo build --release -p sayzap --features tooling
+          scripts/ci/smoke-ui.sh target/release/sayzap packaging/out/screens-linux
+      - name: Smoke test — typing into an X11 app (Xvfb + xterm)
+        run: xvfb-run -a -s "-screen 0 1280x800x24" scripts/ci/smoke-x11-insert.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sayzap-linux
+          path: |
+            packaging/out/Sayzap-Linux-x86_64.AppImage
+            packaging/out/Sayzap-Linux-amd64.deb
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-linux
+          path: packaging/out/screens-linux
+
+  windows:
+    name: Windows build, test, package
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    needs: quick
+    runs-on: windows-2022
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vulkan SDK version
+        shell: pwsh
+        run: |
+          $ver = (Invoke-RestMethod https://vulkan.lunarg.com/sdk/latest/windows.json).windows
+          "VULKAN_VERSION=$ver" | Out-File -Append $env:GITHUB_ENV
+      - uses: actions/cache@v4
+        id: vkcache
+        with:
+          path: C:\VulkanSDK
+          key: vulkan-sdk-windows-${{ env.VULKAN_VERSION }}
+      - name: Install Vulkan SDK
+        if: steps.vkcache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $url = "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION/windows/vulkansdk-windows-X64-$env:VULKAN_VERSION.exe"
+          Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP\vk.exe"
+          & "$env:RUNNER_TEMP\vk.exe" --accept-licenses --default-answer --confirm-command install
+      - name: Vulkan env
+        shell: pwsh
+        run: |
+          "VULKAN_SDK=C:\VulkanSDK\$env:VULKAN_VERSION" | Out-File -Append $env:GITHUB_ENV
+          "C:\VulkanSDK\$env:VULKAN_VERSION\Bin" | Out-File -Append $env:GITHUB_PATH
+      - name: NSIS
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) { choco install nsis -y --no-progress }
+          "${env:ProgramFiles(x86)}\NSIS" | Out-File -Append $env:GITHUB_PATH
+      - run: rustup toolchain install $RUST_VERSION --profile minimal && rustup default $RUST_VERSION
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-full
+      - name: Unit and headless UI tests
+        run: cargo test --workspace --exclude sayzap-engine --exclude sayzap-whisper-sys
+      - name: Engine tests
+        run: cargo test -p sayzap-engine --features vulkan,dynamic-backends
+      - name: Package (NSIS installer + portable zip)
+        shell: pwsh
+        run: packaging/windows/package.ps1
+        env:
+          SAYZAP_LICENSE_PUBLIC_KEY: ${{ vars.SAYZAP_LICENSE_PUBLIC_KEY }}
+          SAYZAP_UPDATE_PUBLIC_KEY: ${{ vars.SAYZAP_UPDATE_PUBLIC_KEY }}
+          WINDOWS_SIGN_PFX_BASE64: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
+          WINDOWS_SIGN_PASSWORD: ${{ secrets.WINDOWS_SIGN_PASSWORD }}
+      - name: Code signing (Azure Trusted Signing, when configured)
+        if: env.AZURE_TENANT_ID != ''
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+        uses: azure/trusted-signing-action@v0.5.1
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          files-folder: packaging/out
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Smoke test — packaged engine transcribes real speech
+        run: scripts/ci/smoke-engine.sh packaging/out/Sayzap
+      - name: Smoke test — headless UI renders (WARP)
+        run: |
+          cargo build --release -p sayzap --features tooling
+          scripts/ci/smoke-ui.sh target/release/sayzap.exe packaging/out/screens-windows
+      - name: Smoke test — typing and pasting into a real Win32 edit control
+        run: cargo test -p sayzap-platform --release --test insert_windows -- --ignored --nocapture
+      - name: Smoke test — installer installs and uninstalls silently
+        shell: pwsh
+        run: |
+          Start-Process -Wait -FilePath packaging\out\Sayzap-Windows-x64-Setup.exe -ArgumentList "/S"
+          $dir = "$env:LOCALAPPDATA\Programs\Sayzap"
+          if (-not (Test-Path "$dir\sayzap.exe")) { throw "not installed" }
+          if (-not (Test-Path "$dir\sayzap-engine.exe")) { throw "engine missing" }
+          $cmd = (Get-ItemProperty "HKCU:\Software\Classes\sayzap\shell\open\command").'(default)'
+          if ($cmd -notmatch 'sayzap.exe') { throw "URL scheme not registered" }
+          & "$dir\sayzap-engine.exe" --devices
+          Start-Process -Wait -FilePath "$dir\Uninstall.exe" -ArgumentList "/S"
+          Start-Sleep 3
+          if (Test-Path "$dir\sayzap.exe") { throw "uninstall left files" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sayzap-windows
+          path: |
+            packaging/out/Sayzap-Windows-x64-Setup.exe
+            packaging/out/Sayzap-Windows-x64-portable.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-windows
+          path: packaging/out/screens-windows
+
+  macos:
+    name: macOS build, test, package
+    if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.macos)
+    needs: quick
+    runs-on: macos-14
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install $RUST_VERSION --profile minimal --target x86_64-apple-darwin && rustup default $RUST_VERSION
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-full
+      - name: Unit and headless UI tests
+        run: cargo test --workspace --exclude sayzap-engine --exclude sayzap-whisper-sys
+      - name: Import signing certificate (when configured)
+        if: env.MACOS_CERT_P12 != ''
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          echo "$MACOS_CERT_P12" | base64 --decode > $RUNNER_TEMP/cert.p12
+          security create-keychain -p ci $RUNNER_TEMP/build.keychain
+          security default-keychain -s $RUNNER_TEMP/build.keychain
+          security unlock-keychain -p ci $RUNNER_TEMP/build.keychain
+          security import $RUNNER_TEMP/cert.p12 -k $RUNNER_TEMP/build.keychain -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k ci $RUNNER_TEMP/build.keychain
+      - name: Package (universal .app + .dmg)
+        run: packaging/macos/package.sh --arch universal
+        env:
+          SAYZAP_LICENSE_PUBLIC_KEY: ${{ vars.SAYZAP_LICENSE_PUBLIC_KEY }}
+          SAYZAP_UPDATE_PUBLIC_KEY: ${{ vars.SAYZAP_UPDATE_PUBLIC_KEY }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+      - name: Smoke test — packaged engine transcribes real speech
+        run: scripts/ci/smoke-engine.sh packaging/out/Sayzap.app/Contents/MacOS
+      - name: Smoke test — headless UI renders
+        run: |
+          cargo build --release -p sayzap --features tooling
+          scripts/ci/smoke-ui.sh target/release/sayzap packaging/out/screens-macos
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sayzap-macos
+          path: packaging/out/Sayzap-macOS-universal.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-macos
+          path: packaging/out/screens-macos

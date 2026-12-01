@@ -1,0 +1,48 @@
+name: Service
+
+# The checkout & license service (TypeScript; Cloudflare Workers or Node). Runs only when the
+# service, the license format or the key tool change.
+on:
+  push:
+    paths: ["service/**", "crates/sayzap-license/**", "tools/keygen/**", ".github/workflows/service.yml"]
+  pull_request:
+    paths: ["service/**", "crates/sayzap-license/**", "tools/keygen/**", ".github/workflows/service.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: service-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Typecheck, unit + stripe-mock integration tests, e2e, Worker bundle
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: service/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - uses: actions/cache@v4
+        with:
+          path: service/.bin
+          key: stripe-mock-0.206.0-linux
+      - name: stripe-mock (pinned, checksum-verified)
+        run: test -x .bin/stripe-mock || npm run mock:install
+      - run: npm test
+      # The end-to-end run verifies the issued key with the Rust implementation.
+      - run: rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: service-e2e
+      - run: npm run e2e
+      - run: npm run e2e:worker
+      - name: Worker bundle (dry run, no deploy)
+        run: npm run build:worker

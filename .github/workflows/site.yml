@@ -1,0 +1,52 @@
+name: Site
+
+# Builds the marketing site and publishes the built files to the public nearbycoder/sayzap-site
+# repo, whose own workflow deploys them to GitHub Pages. Publishing needs the SITE_DEPLOY_KEY
+# secret (an SSH deploy key with write access to sayzap-site); without it the job only builds.
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", ".github/workflows/site.yml"]
+  pull_request:
+    paths: ["site/**", ".github/workflows/site.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci
+        working-directory: site
+      - run: npm run build
+        working-directory: site
+        env:
+          SITE_ORIGIN: ${{ vars.SITE_ORIGIN || 'https://nearbycoder.github.io' }}
+          SITE_BASE: ${{ vars.SITE_BASE || '/sayzap-site/' }}
+          PUBLIC_API_BASE: ${{ vars.PUBLIC_API_BASE || 'http://localhost:4340' }}
+      - name: Publish to nearbycoder/sayzap-site
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          SITE_DEPLOY_KEY: ${{ secrets.SITE_DEPLOY_KEY }}
+        run: |
+          if [ -z "$SITE_DEPLOY_KEY" ]; then echo "SITE_DEPLOY_KEY isn't set; skipping publish"; exit 0; fi
+          mkdir -p ~/.ssh && echo "$SITE_DEPLOY_KEY" > ~/.ssh/site_key && chmod 600 ~/.ssh/site_key
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/site_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          git clone --depth 1 git@github.com:nearbycoder/sayzap-site.git "$RUNNER_TEMP/pub"
+          cd "$RUNNER_TEMP/pub"
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github ! -name README.md -exec rm -rf {} +
+          cp -R "$GITHUB_WORKSPACE/site/dist/." .
+          git add -A
+          if git diff --cached --quiet; then echo "no changes"; exit 0; fi
+          git -c user.name="sayzap-site-bot" -c user.email="sayzap-site-bot@users.noreply.github.com" commit -q -m "Site build from ${GITHUB_SHA::7}"
+          git push origin HEAD:main

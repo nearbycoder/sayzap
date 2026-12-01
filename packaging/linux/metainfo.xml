@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.nearbycoder.Sayzap</id>
+  <name>Sayzap</name>
+  <summary>On-device voice dictation for any app</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <description>
+    <p>Hold a key, speak, and clean, punctuated text appears in whatever app has focus. Speech recognition and AI cleanup run locally — nothing leaves your computer.</p>
+  </description>
+  <launchable type="desktop-id">io.github.nearbycoder.Sayzap.desktop</launchable>
+  <url type="homepage">https://nearbycoder.github.io/sayzap-site/</url>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

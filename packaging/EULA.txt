@@ -1,0 +1,41 @@
+SAYZAP END-USER LICENSE AGREEMENT (DRAFT — pending review by the owner)
+
+Placeholders in [brackets] must be completed before release.
+
+1. The software. "Sayzap" means the Sayzap application, its speech and language models'
+   integration, and updates provided by [Company legal name] ("we"). Third-party components are
+   licensed under their own terms, listed in THIRD_PARTY_NOTICES.md.
+
+2. Trial and free use. You may use Sayzap free for 14 days with all features. After that, you may
+   keep using Sayzap for up to 5 minutes of dictation per day at no charge.
+
+3. Purchased license. A one-time purchase grants you a perpetual, non-exclusive,
+   non-transferable license to use Sayzap version 1.x, including all 1.x updates, on up to three
+   (3) computers that you own or control, for your own use. You may move the license between
+   your computers by deactivating it on one before activating it on another. A license for a
+   later major version (2.x) may be sold separately.
+
+4. Restrictions. You may not resell, rent, sublicense or share license keys; circumvent the
+   license or usage checks; or reverse engineer the software except where the law permits it
+   despite this restriction.
+
+5. Your content. Sayzap processes your audio and text on your computer. We do not receive your
+   audio, transcripts or history. You are responsible for the content you dictate.
+
+6. Network use. Sayzap connects to the internet only to download the models you choose and,
+   if enabled, to check for updates. See the Privacy Policy.
+
+7. Refunds. You can request a full refund within 14 days of purchase, no questions asked, by
+   contacting [support email]. A refunded license key stops being valid for updates and support.
+
+8. No warranty. Sayzap is provided "as is", without warranty of any kind, to the maximum extent
+   permitted by law. Speech recognition can make mistakes; check important text before you send it.
+
+9. Limitation of liability. To the maximum extent permitted by law, our total liability is limited
+   to the amount you paid for Sayzap.
+
+10. Termination. This license ends automatically if you breach it. Sections 5, 8, 9 and 11 survive.
+
+11. Governing law. [Jurisdiction].
+
+Contact: [support email] · [Registered address]

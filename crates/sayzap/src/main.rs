@@ -80,9 +80,17 @@ fn hud_preview() {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--hud-preview") {
+        if rune::tooling::flags().is_empty() {
+            eprintln!("This build has no headless tooling; rebuild with `--features tooling`.");
+            std::process::exit(2);
+        }
         return hud_preview();
     }
     if is_headless(&args) {
+        if rune::tooling::flags().is_empty() {
+            eprintln!("This build has no headless tooling; rebuild with `--features tooling` to render scenes.");
+            std::process::exit(2);
+        }
         // Scenes and tests: the real views with demo data.
         App::new(spec(demo_ui)).on_open_url(on_open_url).run();
         return;

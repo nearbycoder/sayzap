@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Sayzap
+GenericName=Voice Dictation
+Comment=Hold a key, say it, and it's typed — on-device and private
+Exec=@EXEC@
+Icon=io.github.nearbycoder.Sayzap
+Terminal=false
+Categories=Utility;Accessibility;
+Keywords=dictation;speech;voice;transcription;whisper;
+MimeType=x-scheme-handler/sayzap;
+StartupNotify=false
+StartupWMClass=sayzap
+X-GNOME-UsesNotifications=true

@@ -48,6 +48,7 @@ pub fn threads() -> i32 {
     (n.saturating_sub(2)).clamp(2, 8) as i32
 }
 
+#[allow(dead_code)]
 fn exe_dir() -> Option<PathBuf> {
     std::env::current_exe().ok()?.parent().map(|p| p.to_path_buf())
 }
