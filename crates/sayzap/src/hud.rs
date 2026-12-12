@@ -1,8 +1,7 @@
 //! The floating HUD: a pill with a live waveform while you talk, then a quick status.
 //! It's an overlay — transparent, above every app, never focused, clicks pass through.
 
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use rune::{Color, Cx, El, Live, LiveText, TextStyle, col, el, icon, row, text};
 
@@ -15,33 +14,110 @@ const BAR_W: f32 = 3.0;
 const BAR_GAP: f32 = 2.5;
 const WAVE_H: f32 = 30.0;
 
+const BAR_KEYS: [&str; BARS] = [
+    "bar0", "bar1", "bar2", "bar3", "bar4", "bar5", "bar6", "bar7",
+    "bar8", "bar9", "bar10", "bar11", "bar12", "bar13", "bar14", "bar15",
+    "bar16", "bar17", "bar18", "bar19", "bar20", "bar21", "bar22", "bar23",
+    "bar24", "bar25", "bar26", "bar27", "bar28", "bar29", "bar30", "bar31",
+];
+
+struct HudColors {
+    ink: Color,
+    fg: Color,
+    muted: Color,
+    volt: Color,
+    volt_bright: Color,
+    volt_soft: Color,
+    pop: Color,
+    zap: Color,
+    mint: Color,
+    mint_ink: Color,
+    tangerine: Color,
+    tangerine_ink: Color,
+    gradient: [Color; BARS],
+}
+
+static COLORS: LazyLock<HudColors> = LazyLock::new(|| {
+    let hex = |s: &str| rune::color::hex(s).unwrap_or(Color::BLACK);
+    let volt = hex("#7C5CFF");
+    let volt_wave = hex("#8B6BFF");
+    let pop = hex("#FF4D8D");
+    let zap = hex("#FFD23F");
+    let mut gradient = [Color::BLACK; BARS];
+    for (i, slot) in gradient.iter_mut().enumerate() {
+        let t = i as f32 / (BARS - 1) as f32;
+        *slot = if t < 0.55 { volt_wave.mix(pop, t / 0.55) } else { pop.mix(zap, (t - 0.55) / 0.45) };
+    }
+    HudColors {
+        ink: hex("#12101B").alpha(0.96),
+        fg: hex("#F7F5FC"),
+        muted: hex("#B8B1C9"),
+        volt,
+        volt_bright: hex("#9B82FF"),
+        volt_soft: hex("#C5B6FF"),
+        pop,
+        zap,
+        mint: hex("#2EE6A6"),
+        mint_ink: hex("#072C20"),
+        tangerine: hex("#FF8A3D"),
+        tangerine_ink: hex("#2E1202"),
+        gradient,
+    }
+});
+
+struct WaveRing {
+    buf: [f32; BARS],
+    /// Index of the oldest bar (next slot to overwrite).
+    head: usize,
+    all_zero: bool,
+}
+
 /// Waveform bars shared with the microphone thread, which pushes a level every 20 ms. Each bar's
 /// rect is a `Live` value, so the HUD redraws without re-running its view.
 pub struct Waveform {
-    bars: Vec<Live<[f32; 4]>>,
-    levels: Mutex<VecDeque<f32>>,
+    bars: [Live<[f32; 4]>; BARS],
+    ring: Mutex<WaveRing>,
 }
 
 impl Waveform {
     pub fn new() -> Arc<Self> {
-        let bars = (0..BARS).map(|i| Live::new(rect(i, 0.0))).collect();
-        Arc::new(Self { bars, levels: Mutex::new(VecDeque::from(vec![0.0; BARS])) })
+        let bars = std::array::from_fn(|i| Live::new(rect(i, 0.0)));
+        Arc::new(Self {
+            bars,
+            ring: Mutex::new(WaveRing { buf: [0.0; BARS], head: 0, all_zero: true }),
+        })
     }
 
     pub fn push(&self, level: f32) {
-        let mut levels = self.levels.lock().unwrap_or_else(|e| e.into_inner());
-        levels.pop_front();
+        let mut r = self.ring.lock().unwrap_or_else(|e| e.into_inner());
         // A little lift so quiet speech still moves the bars.
-        levels.push_back((level * 1.38).powf(1.32).clamp(0.0, 1.0));
-        for (i, l) in levels.iter().enumerate() {
-            self.bars[i].set(rect(i, *l));
+        let lifted = (level * 1.38).powf(1.32).clamp(0.0, 1.0);
+        if lifted == 0.0 && r.all_zero {
+            return;
         }
+        let h = r.head;
+        r.buf[h] = lifted;
+        r.head = (h + 1) % BARS;
+        let mut all_zero = true;
+        for i in 0..BARS {
+            let v = r.buf[(r.head + i) % BARS];
+            if v != 0.0 {
+                all_zero = false;
+            }
+            self.bars[i].set(rect(i, v));
+        }
+        r.all_zero = all_zero;
     }
 
     pub fn reset(&self) {
-        let mut levels = self.levels.lock().unwrap_or_else(|e| e.into_inner());
-        for (i, l) in levels.iter_mut().enumerate() {
-            *l = 0.0;
+        let mut r = self.ring.lock().unwrap_or_else(|e| e.into_inner());
+        if r.all_zero {
+            return;
+        }
+        r.buf = [0.0; BARS];
+        r.head = 0;
+        r.all_zero = true;
+        for i in 0..BARS {
             self.bars[i].set(rect(i, 0.0));
         }
     }
@@ -74,11 +150,21 @@ pub struct Hud {
     pub elapsed: LiveText,
     /// Synthesize speech-like levels from the clock (website demo and headless renders).
     pub demo: bool,
+    last_demo_secs: Option<u64>,
 }
 
 impl Hud {
     pub fn new(wave: Arc<Waveform>, elapsed: LiveText) -> Self {
-        Self { phase: Phase::Hidden, partial: String::new(), style: None, locked: false, wave, elapsed, demo: false }
+        Self {
+            phase: Phase::Hidden,
+            partial: String::new(),
+            style: None,
+            locked: false,
+            wave,
+            elapsed,
+            demo: false,
+            last_demo_secs: None,
+        }
     }
 
     pub fn preview() -> Self {
@@ -91,39 +177,35 @@ impl Hud {
     }
 }
 
-fn c(hex: &str) -> Color {
-    rune::color::hex(hex).unwrap_or(Color::BLACK)
-}
-
-fn gradient_at(t: f32) -> Color {
-    let (volt, pop, zap) = (c("#8B6BFF"), c("#FF4D8D"), c("#FFD23F"));
-    if t < 0.55 { volt.mix(pop, t / 0.55) } else { pop.mix(zap, (t - 0.55) / 0.45) }
-}
-
 fn chip_tint(style: &str) -> Color {
+    let p = &*COLORS;
     match style {
-        "Chat message" => c("#2EE6A6"),
-        "Email" => c("#FF4D8D"),
-        "Notes" => c("#FF8A3D"),
-        "Code comment" => c("#FFD23F"),
-        _ => c("#9B82FF"),
+        "Chat message" => p.mint,
+        "Email" => p.pop,
+        "Notes" => p.tangerine,
+        "Code comment" => p.zap,
+        _ => p.volt_bright,
     }
 }
 
 fn waveform(h: &Hud) -> El {
-    let mut w = el().key("wave").size(Waveform::width(), WAVE_H).role("img").label("Microphone level");
-    for i in 0..BARS {
-        w = w.child(
-            el().key(format!("bar{i}"))
-                .absolute(0.0, 0.0)
-                .size(BAR_W, 3.5)
-                .radius(BAR_W / 2.0)
-                .fill(gradient_at(i as f32 / (BARS - 1) as f32))
-                .live_rect(&h.wave.bars[i])
-                .a11y_hidden(),
-        );
-    }
-    w
+    let wave_id = Arc::as_ptr(&h.wave) as usize;
+    rune::memo("hud-wave", wave_id, || {
+        let grad = &COLORS.gradient;
+        let mut w = el().key("wave").size(Waveform::width(), WAVE_H).role("img").label("Microphone level");
+        for i in 0..BARS {
+            w = w.child(
+                el().key(BAR_KEYS[i])
+                    .absolute(0.0, 0.0)
+                    .size(BAR_W, 3.5)
+                    .radius(BAR_W / 2.0)
+                    .fill(grad[i])
+                    .live_rect(&h.wave.bars[i])
+                    .a11y_hidden(),
+            );
+        }
+        w
+    })
 }
 
 const LABEL: TextStyle = TextStyle::new(13.5, 650.0);
@@ -137,9 +219,7 @@ pub fn view(h: &Hud, _cx: &mut Cx<Hud>) -> El {
 /// The HUD's whole tree. It reads nothing from the context, so the website demo reel can place
 /// the very same pill inside its own scene.
 pub fn pill(h: &Hud) -> El {
-    let ink = c("#12101B").alpha(0.96);
-    let fg = c("#F7F5FC");
-    let muted = c("#B8B1C9");
+    let p = &*COLORS;
     let style_chip = |s: &String| {
         let tint = chip_tint(s);
         el().key("style-chip")
@@ -153,10 +233,10 @@ pub fn pill(h: &Hud) -> El {
     };
 
     let (border_tint, glow_tint) = match &h.phase {
-        Phase::Listening => (c("#9B82FF").alpha(0.34), c("#7C5CFF").alpha(0.24)),
-        Phase::Working(_) => (c("#FFD23F").alpha(0.36), c("#FFD23F").alpha(0.18)),
-        Phase::Done(_) => (c("#2EE6A6").alpha(0.42), c("#2EE6A6").alpha(0.18)),
-        Phase::Error(_) => (c("#FF8A3D").alpha(0.46), c("#FF8A3D").alpha(0.20)),
+        Phase::Listening => (p.volt_bright.alpha(0.34), p.volt.alpha(0.24)),
+        Phase::Working(_) => (p.zap.alpha(0.36), p.zap.alpha(0.18)),
+        Phase::Done(_) => (p.mint.alpha(0.42), p.mint.alpha(0.18)),
+        Phase::Error(_) => (p.tangerine.alpha(0.46), p.tangerine.alpha(0.20)),
         Phase::Hidden => (Color::TRANSPARENT, Color::TRANSPARENT),
     };
 
@@ -172,14 +252,14 @@ pub fn pill(h: &Hud) -> El {
                         .absolute(0.0, 0.0)
                         .size(18.0, 18.0)
                         .radius(9.0)
-                        .fill(c("#FF4D8D").alpha(0.30))
+                        .fill(p.pop.alpha(0.30))
                         .looping(rune::LoopSpec::opacity(1.2, 0.0, 0.20, 0.70)),
                 )
                 .child(
                     el().key("rec-dot")
                         .size(9.0, 9.0)
                         .radius(4.5)
-                        .fill(c("#FF4D8D"))
+                        .fill(p.pop)
                         .looping(rune::LoopSpec::opacity(1.2, 0.0, 0.85, 1.0)),
                 );
             let top = row().key("listening").gap(10.0).center_y().w_full().min_w(0.0)
@@ -188,59 +268,65 @@ pub fn pill(h: &Hud) -> El {
                 .child(if two_line {
                     el().key("gap").grow(1.0)
                 } else {
-                    text("Listening…").key("hint").grow(1.0).shrink().min_w(0.0).truncate().font(PARTIAL).color(muted)
+                    text("Listening…").key("hint").grow(1.0).shrink().min_w(0.0).truncate().font(PARTIAL).color(p.muted)
                 })
                 .children(h.locked.then(|| {
-                    el().key("lock-pill").size(22.0, 22.0).radius(11.0).center().fill(c("#9B82FF").alpha(0.20))
-                        .child(icon(&I_LOCK, 12.0).color(c("#C5B6FF")))
+                    el().key("lock-pill")
+                        .role("img")
+                        .label("Hands-free locked")
+                        .size(22.0, 22.0)
+                        .radius(11.0)
+                        .center()
+                        .fill(p.volt_bright.alpha(0.20))
+                        .child(icon(&I_LOCK, 12.0).color(p.volt_soft).a11y_hidden())
                 }))
                 .children(h.style.as_ref().map(style_chip))
-                .child(text("0:00").key("elapsed").live_text(&h.elapsed).w(38.0).align(rune::Align::End).font(MONO).color(muted));
+                .child(text("0:00").key("elapsed").live_text(&h.elapsed).min_w(42.0).align(rune::Align::End).font(MONO).color(p.muted));
             if two_line {
                 col().key("listening-lines").gap(8.0).w_full().min_w(0.0)
                     .child(top)
                     .child(el().key("partial-rule").h(1.0).w_full().fill(Color::WHITE.alpha(0.08)).a11y_hidden())
-                    .child(text(h.partial.clone()).key("partial").w_full().min_w(0.0).truncate_head().font(PARTIAL).color(fg).live_region(rune::LiveRegion::Polite))
+                    .child(text(h.partial.clone()).key("partial").w_full().min_w(0.0).truncate_head().font(PARTIAL).color(p.fg).live_region(rune::LiveRegion::Polite))
             } else {
                 top
             }
         }
-        Phase::Working(label) => row().key("working").gap(10.0).center_y()
+        Phase::Working(label) => row().key("working").gap(10.0).center_y().min_w(0.0)
             .child(
                 el().key("spin")
                     .size(26.0, 26.0)
                     .radius(13.0)
                     .center()
-                    .fill(c("#FFD23F").alpha(0.18))
-                    .border(1.0, c("#FFD23F").alpha(0.38))
-                    .child(icon(&BOLT_FILLED, 14.0).color(c("#FFD23F")))
+                    .fill(p.zap.alpha(0.18))
+                    .border(1.0, p.zap.alpha(0.38))
+                    .child(icon(&BOLT_FILLED, 14.0).color(p.zap))
                     .looping(rune::LoopSpec::opacity(0.85, 0.0, 0.78, 1.0))
                     .a11y_hidden(),
             )
-            .child(text(label.clone()).key("working-label").font(LABEL).color(fg))
+            .child(text(label.clone()).key("working-label").shrink().min_w(0.0).truncate().font(LABEL).color(p.fg))
             .children(h.style.as_ref().map(style_chip)),
-        Phase::Done(label) => row().key("done").gap(10.0).center_y()
+        Phase::Done(label) => row().key("done").gap(10.0).center_y().min_w(0.0)
             .child(
                 el().key("ok")
                     .size(24.0, 24.0)
                     .radius(12.0)
                     .center()
-                    .fill(c("#2EE6A6"))
-                    .child(icon(&I_CHECK, 14.0).color(c("#072C20")))
+                    .fill(p.mint)
+                    .child(icon(&I_CHECK, 14.0).color(p.mint_ink))
                     .a11y_hidden(),
             )
-            .child(text(label.clone()).key("done-label").font(LABEL).color(fg)),
-        Phase::Error(label) => row().key("error").gap(10.0).center_y()
+            .child(text(label.clone()).key("done-label").shrink().min_w(0.0).truncate().font(LABEL).color(p.fg)),
+        Phase::Error(label) => row().key("error").gap(10.0).center_y().min_w(0.0)
             .child(
                 el().key("err")
                     .size(24.0, 24.0)
                     .radius(12.0)
                     .center()
-                    .fill(c("#FF8A3D"))
-                    .child(icon(&I_X, 12.0).color(c("#2E1202")))
+                    .fill(p.tangerine)
+                    .child(icon(&I_X, 12.0).color(p.tangerine_ink))
                     .a11y_hidden(),
             )
-            .child(text(label.clone()).key("error-label").shrink().truncate().font(LABEL).color(fg)),
+            .child(text(label.clone()).key("error-label").shrink().min_w(0.0).truncate().font(LABEL).color(p.fg)),
     };
 
     let max_w = SIZE.0 - 40.0;
@@ -252,7 +338,7 @@ pub fn pill(h: &Hud) -> El {
             .h(2.0)
             .linear_gradient(
                 std::f32::consts::FRAC_PI_2,
-                &[(0.0, c("#7C5CFF")), (0.55, c("#FF4D8D")), (1.0, c("#FFD23F"))],
+                [(0.0, p.volt), (0.55, p.pop), (1.0, p.zap)],
             )
             .a11y_hidden()
     });
@@ -269,7 +355,7 @@ pub fn pill(h: &Hud) -> El {
             .center_y()
             .radius(radius)
             .clip_rounded(radius)
-            .fill(ink)
+            .fill(p.ink)
             .border(1.0, border_tint)
             .shadow(10.0, 28.0, Color::BLACK.alpha(0.36).mix(glow_tint, 0.25))
             .motion(rune::tok::motion::SNAPPY)
@@ -283,16 +369,20 @@ pub fn demo_poll(h: &mut Hud, t: f64, tx: &mut rune::Tx) -> bool {
     if !h.demo || h.phase != Phase::Listening {
         return false;
     }
-    let t = t as f32;
+    let t_f32 = t as f32;
     // Syllable-rate wobble under a phrase-rate envelope, with short pauses.
-    let phrase = ((t * 0.9).sin() * 0.5 + 0.5).powf(0.6);
-    let syll = ((t * 11.0).sin() * 0.5 + 0.5) * ((t * 5.3 + 1.0).sin() * 0.35 + 0.65);
-    let pause = if (t % 3.2) > 2.75 { 0.08 } else { 1.0 };
+    let phrase = ((t_f32 * 0.9).sin() * 0.5 + 0.5).powf(0.6);
+    let syll = ((t_f32 * 11.0).sin() * 0.5 + 0.5) * ((t_f32 * 5.3 + 1.0).sin() * 0.35 + 0.65);
+    let pause = if (t_f32 % 3.2) > 2.75 { 0.08 } else { 1.0 };
     h.wave.push((phrase * syll * pause * 0.95).clamp(0.0, 1.0));
-    let secs = t as u64;
-    h.elapsed.set(format!("{}:{:02}", secs / 60, secs % 60));
+    let secs = t.max(0.0) as u64;
+    if h.last_demo_secs != Some(secs) {
+        h.last_demo_secs = Some(secs);
+        h.elapsed.set(format!("{}:{:02}", secs / 60, secs % 60));
+    }
     tx.wake_after(std::time::Duration::from_millis(20));
-    true
+    // Only Live rects and LiveText mutated; no full view rebuild required.
+    false
 }
 
 #[cfg(test)]
@@ -314,8 +404,8 @@ mod tests {
 
     #[test]
     fn gradient_runs_volt_to_zap() {
-        let a = gradient_at(0.0);
-        let b = gradient_at(1.0);
+        let a = COLORS.gradient[0];
+        let b = COLORS.gradient[BARS - 1];
         assert!(a.b > a.g, "starts violet");
         assert!(b.r > b.b && b.g > b.b, "ends yellow");
     }

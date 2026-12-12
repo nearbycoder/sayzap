@@ -41,7 +41,8 @@ pub(crate) fn contains_ignore_case(haystack: &str, needle_lower: &str) -> bool {
 
 /// Case-insensitive substring check for an arbitrary-case `needle`.
 /// Uses a zero-allocation ASCII fast path when both strings are ASCII.
-pub(crate) fn contains_ignore_case_any(haystack: &str, needle: &str) -> bool {
+/// Case-insensitive substring check matching any ASCII or Unicode text without allocating.
+pub fn contains_ignore_case_any(haystack: &str, needle: &str) -> bool {
     if needle.is_empty() {
         return true;
     }

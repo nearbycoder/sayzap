@@ -1,5 +1,8 @@
 //! Sayzap's look: brand colours, type, icons and the small building blocks every page uses.
 
+use std::cell::RefCell;
+use std::sync::LazyLock;
+
 use rune::tok::{self, radius, space, type_};
 use rune::{Color, El, Family, Icon, TextStyle, col, el, icon, row, text};
 use rune_kit::ScrollBar;
@@ -22,8 +25,73 @@ pub const KEYCAP_BIG: TextStyle = TextStyle::new(17.0, 650.0).tracking(-0.1);
 pub const KEYCAP_SM: TextStyle = TextStyle::new(12.0, 600.0);
 pub const STAT: TextStyle = TextStyle::new(26.0, 800.0).family(Family::Named("Bricolage Grotesque")).tracking(-0.4);
 
-pub fn c(hex: &str) -> Color {
-    rune::color::hex(hex).unwrap_or(Color::BLACK)
+pub struct BrandColors {
+    pub volt_grad: Color,
+    pub orchid_grad: Color,
+    pub pop_grad: Color,
+    pub zap_grad: Color,
+    pub dark_bg: Color,
+    pub light_bg: Color,
+    pub dark_fg: Color,
+    pub light_fg: Color,
+    pub dark_volt: Color,
+    pub light_volt: Color,
+    pub dark_muted: Color,
+    pub light_muted: Color,
+    pub dark_card: Color,
+    pub dark_pop: Color,
+    pub light_pop: Color,
+    pub dark_mint: Color,
+    pub light_mint: Color,
+    pub dark_tangerine: Color,
+    pub light_tangerine: Color,
+    pub dark_sidebar: Color,
+    pub light_sidebar: Color,
+    pub dark_inset: Color,
+    pub light_inset: Color,
+    pub light_zap_ink: Color,
+    pub dark_keycap: Color,
+}
+
+pub static BRAND: LazyLock<BrandColors> = LazyLock::new(|| {
+    let h = |s: &str| rune::color::hex(s).unwrap_or(Color::BLACK);
+    BrandColors {
+        volt_grad: h("#7C5CFF"),
+        orchid_grad: h("#C44CE8"),
+        pop_grad: h("#FF4D8D"),
+        zap_grad: h("#FFD23F"),
+        dark_bg: h("#100E17"),
+        light_bg: h("#FAF7F2"),
+        dark_fg: h("#F5F2FB"),
+        light_fg: h("#14121B"),
+        dark_volt: h("#9B82FF"),
+        light_volt: h("#6B4BF5"),
+        dark_muted: h("#A7A0B8"),
+        light_muted: h("#5A5568"),
+        dark_card: h("#191624"),
+        dark_pop: h("#FF5C97"),
+        light_pop: h("#E63779"),
+        dark_mint: h("#2EE6A6"),
+        light_mint: h("#0B8F62"),
+        dark_tangerine: h("#FF964F"),
+        light_tangerine: h("#D96216"),
+        dark_sidebar: h("#0B0911"),
+        light_sidebar: h("#F2EEE8"),
+        dark_inset: h("#120F1C"),
+        light_inset: h("#F4F1EC"),
+        light_zap_ink: h("#A37300"),
+        dark_keycap: h("#262236"),
+    }
+});
+
+const DOT_KEYS: [&str; 5] = ["d0", "d1", "d2", "d3", "d4"];
+const SEP_KEYS: [&str; 16] = [
+    "sep0", "sep1", "sep2", "sep3", "sep4", "sep5", "sep6", "sep7",
+    "sep8", "sep9", "sep10", "sep11", "sep12", "sep13", "sep14", "sep15",
+];
+
+thread_local! {
+    static PAINT_CACHE: RefCell<[Option<Paint>; 2]> = const { RefCell::new([None, None]) };
 }
 
 /// Everything a view needs to paint itself.
@@ -44,34 +112,45 @@ pub struct Paint {
 }
 
 impl Paint {
-    pub fn new(dark: bool, scale: f32) -> Self {
-        let bg = if dark { c("#100E17") } else { c("#FAF7F2") };
-        let fg = if dark { c("#F5F2FB") } else { c("#14121B") };
-        let volt = if dark { c("#9B82FF") } else { c("#6B4BF5") };
+    fn build(dark: bool) -> Self {
+        let b = &*BRAND;
+        let bg = if dark { b.dark_bg } else { b.light_bg };
+        let fg = if dark { b.dark_fg } else { b.light_fg };
+        let volt = if dark { b.dark_volt } else { b.light_volt };
         let mut k = rune_kit::Kit::from_palette(rune_kit::PaletteSeed { bg, fg, accent: volt });
         k.c.border_focus = volt;
         k.radius.md = 9.0;
         let mut t = tok::theme(dark);
         t.bg = bg;
         t.text = fg;
-        t.text_secondary = if dark { c("#A7A0B8") } else { c("#5A5568") };
-        t.card = if dark { c("#191624") } else { c("#FFFFFF") };
-        t.card_border = if dark { Color::WHITE.alpha(0.085) } else { c("#14121B").alpha(0.085) };
-        t.separator = if dark { Color::WHITE.alpha(0.075) } else { c("#14121B").alpha(0.075) };
+        t.text_secondary = if dark { b.dark_muted } else { b.light_muted };
+        t.card = if dark { b.dark_card } else { Color::WHITE };
+        t.card_border = if dark { Color::WHITE.alpha(0.085) } else { b.light_fg.alpha(0.085) };
+        t.separator = if dark { Color::WHITE.alpha(0.075) } else { b.light_fg.alpha(0.075) };
         Self {
             dark,
             t,
             k,
             volt,
-            pop: if dark { c("#FF5C97") } else { c("#E63779") },
-            zap: c("#FFD23F"),
-            mint: if dark { c("#2EE6A6") } else { c("#0B8F62") },
-            tangerine: if dark { c("#FF964F") } else { c("#D96216") },
+            pop: if dark { b.dark_pop } else { b.light_pop },
+            zap: b.zap_grad,
+            mint: if dark { b.dark_mint } else { b.light_mint },
+            tangerine: if dark { b.dark_tangerine } else { b.light_tangerine },
             bg,
-            sidebar: if dark { c("#0B0911") } else { c("#F2EEE8") },
-            surface_inset: if dark { c("#120F1C") } else { c("#F4F1EC") },
-            hair: 1.0 / scale.max(1.0),
+            sidebar: if dark { b.dark_sidebar } else { b.light_sidebar },
+            surface_inset: if dark { b.dark_inset } else { b.light_inset },
+            hair: 1.0,
         }
+    }
+
+    pub fn new(dark: bool, scale: f32) -> Self {
+        let mut p = PAINT_CACHE.with(|cache| {
+            let mut slot = cache.borrow_mut();
+            let idx = usize::from(dark);
+            slot[idx].get_or_insert_with(|| Self::build(dark)).clone()
+        });
+        p.hair = 1.0 / scale.max(1.0);
+        p
     }
 
     pub fn muted(&self) -> Color {
@@ -79,7 +158,7 @@ impl Paint {
     }
 
     pub fn zap_ink(&self) -> Color {
-        if self.dark { self.zap } else { c("#A37300") }
+        if self.dark { self.zap } else { BRAND.light_zap_ink }
     }
 }
 
@@ -126,13 +205,14 @@ line_icon!(I_CHIP, "sz-chip", r#"<rect x="2.5" y="3.5" width="11" height="9" rx=
 /// The app mark: gradient tile with waveform bars and the yellow bolt, drawn with shapes so it's
 /// crisp at any scale.
 pub fn logo(p: &Paint, size: f32) -> El {
+    let b = &*BRAND;
     let r = size * 0.23;
     let bar = |x: f32, h: f32| el().absolute(x * size, (0.5 - h / 2.0) * size).size(0.064 * size, h * size).radius(0.032 * size).fill(Color::WHITE);
     el().key("logo")
         .size(size, size)
         .radius(r)
-        .linear_gradient(std::f32::consts::PI * 0.75, &[(0.0, c("#7C5CFF")), (0.56, c("#C44CE8")), (1.0, c("#FF4D8D"))])
-        .shadow(size * 0.08, size * 0.24, c("#7C5CFF").alpha(0.28))
+        .linear_gradient(std::f32::consts::PI * 0.75, [(0.0, b.volt_grad), (0.56, b.orchid_grad), (1.0, b.pop_grad)])
+        .shadow(size * 0.08, size * 0.24, b.volt_grad.alpha(0.28))
         .a11y_hidden()
         .child(bar(0.165, 0.18))
         .child(bar(0.297, 0.38))
@@ -149,12 +229,13 @@ pub static BOLT_FILLED: Icon = Icon {
 
 /// A subtle spectrum divider / accent bar (Volt → Pop → Zap).
 pub fn spectrum_bar(key: &'static str, height: f32) -> El {
+    let b = &*BRAND;
     el().key(key)
         .w_full()
         .h(height)
         .linear_gradient(
             std::f32::consts::FRAC_PI_2,
-            &[(0.0, c("#7C5CFF")), (0.55, c("#FF4D8D")), (1.0, c("#FFD23F"))],
+            [(0.0, b.volt_grad), (0.55, b.pop_grad), (1.0, b.zap_grad)],
         )
         .a11y_hidden()
 }
@@ -196,6 +277,7 @@ pub fn page(p: &Paint, key: &'static str, title: &str, subtitle: &str, body: El)
 
 /// A titled card of rows separated by hairlines. Clipped to its rounded border so content never spills.
 pub fn section(p: &Paint, key: &str, title: &str, rows: Vec<El>) -> El {
+    let b = &*BRAND;
     let n = rows.len();
     let mut card = col()
         .key("card")
@@ -204,12 +286,17 @@ pub fn section(p: &Paint, key: &str, title: &str, rows: Vec<El>) -> El {
         .radius(radius::LG)
         .clip_rounded(radius::LG)
         .border(p.hair, p.t.card_border)
-        .shadow(1.5, 6.0, if p.dark { Color::BLACK.alpha(0.28) } else { c("#14121B").alpha(0.04) })
+        .shadow(1.5, 6.0, if p.dark { Color::BLACK.alpha(0.28) } else { b.light_fg.alpha(0.04) })
         .padding(space::S1);
     for (i, r) in rows.into_iter().enumerate() {
         card = card.child(r);
         if i + 1 < n {
-            card = card.child(el().key(format!("sep{i}")).h(p.hair).mx(space::S3).fill(p.t.separator).a11y_hidden());
+            let sep = if let Some(&k) = SEP_KEYS.get(i) {
+                el().key(k)
+            } else {
+                el().key(format!("sep{i}"))
+            };
+            card = card.child(sep.h(p.hair).mx(space::S3).fill(p.t.separator).a11y_hidden());
         }
     }
     col().key(key.to_string()).gap(8.0).w_full()
@@ -255,6 +342,7 @@ pub fn chip(p: &Paint, key: &str, label: &str, tint: Color) -> El {
 
 /// A tactile 3D keyboard keycap, e.g. "Right ⌥ Option". Uses Inter so Mac modifier glyphs stay crisp.
 pub fn keycap(p: &Paint, key: &str, label: &str, big: bool) -> El {
+    let b = &*BRAND;
     let h = if big { 40.0 } else { 26.0 };
     let r = if big { 10.0 } else { 7.0 };
     el().key(key.to_string())
@@ -262,9 +350,9 @@ pub fn keycap(p: &Paint, key: &str, label: &str, big: bool) -> El {
         .px(if big { 16.0 } else { 10.0 })
         .center()
         .radius(r)
-        .fill(if p.dark { c("#262236") } else { Color::WHITE })
-        .border(1.0, if p.dark { Color::WHITE.alpha(0.18) } else { c("#14121B").alpha(0.18) })
-        .shadow(if big { 3.5 } else { 1.5 }, 0.0, if p.dark { Color::BLACK.alpha(0.65) } else { c("#14121B").alpha(0.14) })
+        .fill(if p.dark { b.dark_keycap } else { Color::WHITE })
+        .border(1.0, if p.dark { Color::WHITE.alpha(0.18) } else { b.light_fg.alpha(0.18) })
+        .shadow(if big { 3.5 } else { 1.5 }, 0.0, if p.dark { Color::BLACK.alpha(0.65) } else { b.light_fg.alpha(0.14) })
         .child(text(label.to_string()).key("keycap-label").font(if big { KEYCAP_BIG } else { KEYCAP_SM }).color(p.t.text))
 }
 
@@ -275,6 +363,7 @@ pub fn button(p: &Paint, key: &str, label: &str, primary: bool, f: impl Fn(&mut 
 
 /// The brand call-to-action: Volt→Pop gradient pill with crisp focus ring and tactile depth.
 pub fn cta(p: &Paint, key: &str, label: &str, f: impl Fn(&mut crate::state::Ui, &mut rune::Tx) + 'static) -> El {
+    let b = &*BRAND;
     el().key(key.to_string())
         .role("button")
         .label(label.to_string())
@@ -284,9 +373,9 @@ pub fn cta(p: &Paint, key: &str, label: &str, f: impl Fn(&mut crate::state::Ui, 
         .px(20.0)
         .center()
         .radius(19.0)
-        .linear_gradient(std::f32::consts::FRAC_PI_2, &[(0.0, c("#7C5CFF")), (1.0, c("#FF4D8D"))])
+        .linear_gradient(std::f32::consts::FRAC_PI_2, [(0.0, b.volt_grad), (1.0, b.pop_grad)])
         .border(1.0, Color::WHITE.alpha(0.22))
-        .shadow(4.0, 16.0, c("#FF4D8D").alpha(if p.dark { 0.34 } else { 0.28 }))
+        .shadow(4.0, 16.0, b.pop_grad.alpha(if p.dark { 0.34 } else { 0.28 }))
         .hover_border(Color::WHITE.alpha(0.55))
         .press_scale(0.97)
         .cursor(rune::Cursor::Pointer)
@@ -351,11 +440,15 @@ pub fn bar(p: &Paint, key: &str, value: f32, tint: Color) -> El {
         )
 }
 
-/// Five dots for speed/accuracy ratings.
-pub fn dots(p: &Paint, key: &str, n: u8, tint: Color) -> El {
-    let mut r = row().key(key.to_string()).gap(3.0).a11y_hidden();
-    for i in 0..5 {
-        r = r.child(el().key(format!("d{i}")).size(6.0, 6.0).radius(3.0).fill(if i < n { tint } else { p.t.control_track }));
+/// Five dots for speed/accuracy ratings, with an accessible rating label.
+pub fn dots(p: &Paint, key: &str, metric: &str, n: u8, tint: Color) -> El {
+    let mut r = row()
+        .key(key.to_string())
+        .gap(3.0)
+        .role("img")
+        .label(format!("{metric}: {n} of 5"));
+    for (i, &dot_key) in DOT_KEYS.iter().enumerate() {
+        r = r.child(el().key(dot_key).size(6.0, 6.0).radius(3.0).fill(if (i as u8) < n { tint } else { p.t.control_track }).a11y_hidden());
     }
     r
 }
@@ -367,12 +460,13 @@ pub fn spacer() -> El {
 /// 48912 → "48,912".
 pub fn thousands(n: u64) -> String {
     let s = n.to_string();
-    let mut out = String::new();
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+    let len = s.len();
+    let mut out = String::with_capacity(len + len / 3);
+    for (i, ch) in s.bytes().enumerate() {
+        if i > 0 && (len - i).is_multiple_of(3) {
             out.push(',');
         }
-        out.push(c);
+        out.push(ch as char);
     }
     out
 }

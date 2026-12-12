@@ -139,8 +139,7 @@ fn upgraded_beta_on_day_15_with_leftover_license_opens_ungated() {
     .unwrap();
     std::fs::write(&license_path, r#"{"key":"SZ1-OLD-BETA-TEST-KEY","activated_at":"2026-11-02T00:00:00Z"}"#).unwrap();
 
-    let mut existing = sayzap_core::settings::Settings::default();
-    existing.onboarding_done = true;
+    let existing = sayzap_core::settings::Settings { onboarding_done: true, ..Default::default() };
     existing.save(&paths.settings_file()).unwrap();
 
     // Startup cleans up legacy beta files and opens straight into the full product.
@@ -233,8 +232,11 @@ fn first_run_guide_handles_denied_permissions() {
         ui.snap.mic = MicState::Denied;
     });
     assert_eq!(text_of(&rt, "ob-title"), "Microphone access is off");
-    click(&mut rt, "ob-secondary");
+    // Primary action opens privacy settings; secondary lets the user skip forward.
+    click(&mut rt, "ob-next");
     assert!(matches!(sent(&mut rt).last(), Some(Cmd::OpenPrivacy("microphone"))));
+    click(&mut rt, "ob-secondary");
+    assert_ne!(text_of(&rt, "ob-title"), "Microphone access is off");
 
     if cfg!(target_os = "macos") {
         let mut rt = rt_with(scenes::ob_accessibility, true);
@@ -412,14 +414,15 @@ fn hud_states_read_well() {
 fn nothing_spills_past_the_window_edge() {
     for (name, scene) in scenes::SCENES {
         for (w, h) in [(780.0, 560.0), (960.0, 700.0), (1440.0, 900.0)] {
-            for scale in [1.0, 2.0] {
-                let mut rt = rt_sized(*scene, (w, h), false, scale);
+            for (dark, scale) in [(false, 1.0), (false, 2.0), (true, 2.0)] {
+                let mut rt = rt_sized(*scene, (w, h), dark, scale);
                 settle(&mut rt);
                 for e in rt.elements().into_iter().filter(|e| !e.exiting && e.opacity > 0.01 && e.rect[2] > 0.0) {
+                    let left = e.rect[0];
                     let right = e.rect[0] + e.rect[2];
                     assert!(
-                        right <= w + 0.5,
-                        "{name} at {w}×{h} @{scale}x: {:?} ({}) ends at x={right:.1} — {}",
+                        left >= -0.5 && right <= w + 0.5,
+                        "{name} at {w}×{h} dark={dark} @{scale}x: {:?} ({}) spans x=[{left:.1}, {right:.1}] — {}",
                         e.key,
                         e.role,
                         e.path
@@ -431,4 +434,90 @@ fn nothing_spills_past_the_window_edge() {
             }
         }
     }
+}
+
+#[test]
+fn toggle_hotkey_error_persists_across_snapshots_and_shows_on_home() {
+    let mut rt = open(scenes::home);
+    rt.update(|ui, _| {
+        ui.toggle_hotkey_error = Some("Couldn't use Ctrl+Alt+Space (used by Raycast).".into());
+    });
+    settle(&mut rt);
+    assert_eq!(text_of(&rt, "status-text"), "Needs attention");
+    assert!(text_of(&rt, "toggle-hotkey-note").contains("used by Raycast"));
+    // Controller snapshot updates must not clear toggle_hotkey_error.
+    rt.update(|ui, _| ui.snap = scenes::demo_snapshot());
+    settle(&mut rt);
+    assert!(has(&rt, "toggle-hotkey-note"));
+}
+
+#[test]
+fn failed_download_shows_retry_on_home_and_models() {
+    let mut rt = open(scenes::home);
+    rt.update(|ui, _| {
+        ui.snap.downloads.insert(
+            "whisper-small".into(),
+            DownloadView { done: 0, total: 190_085_487, error: Some("Network offline".into()) },
+        );
+    });
+    settle(&mut rt);
+    assert!(has(&rt, "dl-err-whisper-small"));
+    click(&mut rt, "dl-retry-whisper-small");
+    assert!(matches!(sent(&mut rt).last(), Some(Cmd::Download(id)) if id == "whisper-small"));
+}
+
+#[test]
+fn onboarding_models_waits_for_recommendation_before_continue() {
+    let rt = open(|ui| {
+        scenes::onboarding(ui, OnboardingStep::Models);
+        ui.settings.stt_model.clear();
+        ui.settings.llm_model.clear();
+        ui.snap.recommendation = None;
+        ui.snap.installed.clear();
+    });
+    assert_ne!(text_of(&rt, "ob-next"), "Continue", "empty model list must not be treated as all ready");
+}
+
+#[test]
+fn styles_and_vocabulary_deduplicate_entries() {
+    let mut rt = open(|ui| {
+        scenes::styles(ui);
+        ui.settings.app_rules.truncate(2);
+        ui.rule_app = rune::TextEdit::new("slack");
+        ui.rule_style = sayzap_core::styles::Style::Email;
+    });
+    settle(&mut rt);
+    click(&mut rt, "rule-add-button");
+    let count_before = read(&mut rt, |ui| ui.settings.app_rules.iter().filter(|r| r.matcher.eq_ignore_ascii_case("slack")).count());
+    assert_eq!(count_before, 1);
+
+    let mut rt = open(scenes::vocabulary);
+    rt.update(|ui, _| ui.vocab_edit = rune::TextEdit::new("siobhán"));
+    settle(&mut rt);
+    click(&mut rt, "word-add-button");
+    let siobhan_count = read(&mut rt, |ui| ui.settings.vocabulary.iter().filter(|w| w.to_lowercase() == "siobhán").count());
+    assert_eq!(siobhan_count, 1, "Unicode case-insensitive duplicate should be ignored");
+
+    rt.update(|ui, _| {
+        ui.rep_from = rune::TextEdit::new("MY EMAIL");
+        ui.rep_to = rune::TextEdit::new("new@example.com");
+    });
+    settle(&mut rt);
+    click(&mut rt, "rep-add-button");
+    let email_reps: Vec<String> = read(&mut rt, |ui| {
+        ui.settings.replacements.iter().filter(|r| r.from.eq_ignore_ascii_case("my email")).map(|r| r.to.clone()).collect()
+    });
+    assert_eq!(email_reps, vec!["new@example.com".to_string()]);
+}
+
+#[test]
+fn history_delete_emits_command_and_empty_disables_clear() {
+    let mut rt = open(scenes::history);
+    click(&mut rt, "entry-delete");
+    assert!(matches!(sent(&mut rt).last(), Some(Cmd::HistoryDelete(_))));
+
+    let mut rt = open(scenes::history_empty);
+    let clear = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("history-clear")).expect("Clear all button");
+    assert!(clear.disabled, "Clear all should be disabled when history is empty");
+    let _ = &mut rt;
 }

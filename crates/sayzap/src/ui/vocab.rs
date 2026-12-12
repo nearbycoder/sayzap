@@ -7,46 +7,49 @@ use super::brand::*;
 use crate::state::Ui;
 
 pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
-    // Words
-    let mut chips = row().key("vocab-chips").role("list").label("Custom words").w_full().gap(8.0).flex_wrap();
-    for (i, w) in ui.settings.vocabulary.iter().enumerate() {
-        let word = w.clone();
-        chips = chips.child(
-            row()
-                .key(format!("word-{i}"))
-                .role("listitem")
-                .label(w.clone())
-                .h(30.0)
-                .pl(12.0)
-                .pr(5.0)
-                .gap(6.0)
-                .center_y()
-                .radius(15.0)
-                .fill(p.volt.alpha(if p.dark { 0.18 } else { 0.10 }))
-                .border(p.hair, p.volt.alpha(if p.dark { 0.30 } else { 0.22 }))
-                .child(text(w.clone()).key("word-text").font(LABEL).color(p.t.text).a11y_hidden())
-                .child(
-                    el().key("word-remove")
-                        .role("button")
-                        .label(format!("Remove {w}"))
-                        .focusable(true)
-                        .press_on_return()
-                        .size(20.0, 20.0)
-                        .radius(10.0)
-                        .center()
-                        .hover(p.volt.alpha(0.22))
-                        .cursor(rune::Cursor::Pointer)
-                        .on_press(move |ui: &mut Ui| {
-                            let word = word.clone();
-                            ui.change(|s| s.vocabulary.retain(|v| *v != word));
-                        })
-                        .child(icon(&I_X, 11.0).color(p.muted()).a11y_hidden()),
-                ),
-        );
-    }
-    if ui.settings.vocabulary.is_empty() {
-        chips = chips.child(text("No custom words yet. Add names, products and jargon you use.").key("vocab-empty").font(SMALL).color(p.muted()));
-    }
+    // Words (memoized so typing in the inputs below doesn't rebuild every chip)
+    let chips = rune::memo("vocab-chips", (p.dark, p.hair.to_bits(), &ui.settings.vocabulary), || {
+        let mut chips = row().key("vocab-chips").role("list").label("Custom words").w_full().gap(8.0).flex_wrap();
+        for (i, w) in ui.settings.vocabulary.iter().enumerate() {
+            let word = w.clone();
+            chips = chips.child(
+                row()
+                    .key(format!("word-{i}"))
+                    .role("listitem")
+                    .label(w.clone())
+                    .h(30.0)
+                    .pl(12.0)
+                    .pr(5.0)
+                    .gap(6.0)
+                    .center_y()
+                    .radius(15.0)
+                    .fill(p.volt.alpha(if p.dark { 0.18 } else { 0.10 }))
+                    .border(p.hair, p.volt.alpha(if p.dark { 0.30 } else { 0.22 }))
+                    .child(text(w.clone()).key("word-text").font(LABEL).color(p.t.text).a11y_hidden())
+                    .child(
+                        el().key("word-remove")
+                            .role("button")
+                            .label(format!("Remove {w}"))
+                            .focusable(true)
+                            .press_on_return()
+                            .size(20.0, 20.0)
+                            .radius(10.0)
+                            .center()
+                            .hover(p.volt.alpha(0.22))
+                            .cursor(rune::Cursor::Pointer)
+                            .on_press(move |ui: &mut Ui| {
+                                let word = word.clone();
+                                ui.change(|s| s.vocabulary.retain(|v| *v != word));
+                            })
+                            .child(icon(&I_X, 11.0).color(p.muted()).a11y_hidden()),
+                    ),
+            );
+        }
+        if ui.settings.vocabulary.is_empty() {
+            chips = chips.child(text("No custom words yet. Add names, products and jargon you use.").key("vocab-empty").font(SMALL).color(p.muted()));
+        }
+        chips
+    });
     let words = col().key("words").w_full().gap(12.0).padding(16.0).radius(14.0).fill(p.t.card).border(p.hair, p.t.card_border)
         .child(chips)
         .child(
@@ -70,7 +73,7 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
     for (i, r) in ui.settings.replacements.iter().enumerate() {
         reps.push(
             row().key(format!("rep-{i}")).w_full().min_h(48.0).px(12.0).py(8.0).gap(10.0).center_y()
-                .child(text(format!("“{}”", r.from)).key("rep-from").font(BODY).color(p.t.text))
+                .child(text(format!("“{}”", r.from)).key("rep-from").max_w(240.0).shrink().min_w(0.0).truncate().font(BODY).color(p.t.text))
                 .child(text("→").key("rep-arrow").font(BODY).color(p.muted()).a11y_hidden())
                 .child(
                     el().key("rep-to-pill")
@@ -106,6 +109,7 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
                     .placeholder("When I say… (e.g. my address)")
                     .width(None)
                     .on_edit(|ui: &mut Ui| &mut ui.rep_from)
+                    .on_submit(|ui: &mut Ui, _| add_replacement(ui))
                     .build(&p.k)
                     .key("rep-from-input")
                     .grow(1.0),
@@ -152,8 +156,9 @@ fn add_word(ui: &mut Ui) {
         return;
     }
     ui.vocab_edit.clear();
+    let lower = w.to_lowercase();
     ui.change(|s| {
-        if !s.vocabulary.iter().any(|v| v.eq_ignore_ascii_case(&w)) {
+        if !s.vocabulary.iter().any(|v| v.to_lowercase() == lower) {
             s.vocabulary.push(w);
         }
     });
@@ -167,5 +172,13 @@ fn add_replacement(ui: &mut Ui) {
     }
     ui.rep_from.clear();
     ui.rep_to.clear();
-    ui.change(|s| s.replacements.push(Replacement { from, to, case_sensitive: false }));
+    let lower = from.to_lowercase();
+    ui.change(|s| {
+        if let Some(existing) = s.replacements.iter_mut().find(|r| r.from.to_lowercase() == lower) {
+            existing.from = from;
+            existing.to = to;
+        } else {
+            s.replacements.push(Replacement { from, to, case_sensitive: false });
+        }
+    });
 }

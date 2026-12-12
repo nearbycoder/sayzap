@@ -1,54 +1,105 @@
 //! Settings: keys, typing, feedback, audio, history and system integration.
 
+use std::sync::LazyLock;
+
 use rune::{El, col};
 use sayzap_core::settings::{HudPosition, InsertMethod, Theme};
 
 use super::brand::*;
 use crate::state::{Cmd, Ui};
 
-/// Hold-to-talk choices per OS: (setting value, label).
-pub fn ptt_options() -> Vec<(&'static str, String)> {
-    let mut v: Vec<&str> = if cfg!(target_os = "macos") {
-        vec!["rightoption", "rightcmd", "rightctrl", "fn", "ctrl+alt+space", "ctrl+shift+space"]
-    } else if sayzap_platform::session() == sayzap_platform::Session::Wayland {
-        // Wayland can only bind combinations (through the desktop's shortcut portal).
-        vec!["ctrl+alt+space", "ctrl+shift+space", "super+alt+space"]
-    } else {
-        vec!["rightctrl", "rightalt", "rightshift", "ctrl+alt+space", "ctrl+shift+space", "f13"]
-    };
-    v.dedup();
-    v.into_iter().map(|s| (s, super::home::hotkey_label(s))).collect()
+pub struct KeyOptions {
+    pub pairs: Vec<(&'static str, String)>,
+    pub labels: Vec<String>,
 }
 
-pub fn toggle_options() -> Vec<(&'static str, String)> {
-    let v = ["ctrl+alt+space", "ctrl+shift+space", "alt+shift+d", "ctrl+alt+d", "f14", ""];
-    v.into_iter().map(|s| (s, if s.is_empty() { "Off".to_string() } else { super::home::hotkey_label(s) })).collect()
+impl KeyOptions {
+    fn from_specs(specs: &[&'static str]) -> Self {
+        let pairs: Vec<(&'static str, String)> = specs
+            .iter()
+            .map(|&s| (s, if s.is_empty() { "Off".to_string() } else { super::home::hotkey_label(s) }))
+            .collect();
+        let labels = pairs.iter().map(|(_, l)| l.clone()).collect();
+        Self { pairs, labels }
+    }
 }
 
-fn select(ui: &Ui, p: &Paint, overlays: &mut Vec<El>, key: &'static str, label: &str, options: Vec<(&'static str, String)>, current: &str, apply: fn(&mut Ui, &str)) -> El {
-    let labels: Vec<String> = options.iter().map(|(_, l)| l.clone()).collect();
-    let current_label = options.iter().find(|(v, _)| *v == current).map(|(_, l)| l.clone()).unwrap_or_else(|| current.to_string());
-    rune_kit::Select::new(key, &labels)
+/// Hold-to-talk choices per OS (cached once).
+pub fn ptt_options() -> &'static KeyOptions {
+    static PTT: LazyLock<KeyOptions> = LazyLock::new(|| {
+        let specs: &[&str] = if cfg!(target_os = "macos") {
+            &["rightoption", "rightcmd", "rightctrl", "fn", "ctrl+alt+space", "ctrl+shift+space"]
+        } else if sayzap_platform::session() == sayzap_platform::Session::Wayland {
+            // Wayland can only bind combinations (through the desktop's shortcut portal).
+            &["ctrl+alt+space", "ctrl+shift+space", "super+alt+space"]
+        } else {
+            &["rightctrl", "rightalt", "rightshift", "ctrl+alt+space", "ctrl+shift+space", "f13"]
+        };
+        KeyOptions::from_specs(specs)
+    });
+    &PTT
+}
+
+pub fn toggle_options() -> &'static KeyOptions {
+    static TOGGLE: LazyLock<KeyOptions> = LazyLock::new(|| {
+        KeyOptions::from_specs(&["ctrl+alt+space", "ctrl+shift+space", "alt+shift+d", "ctrl+alt+d", "f14", ""])
+    });
+    &TOGGLE
+}
+
+const RETENTION: &[(&str, &str)] = &[("30", "30 days"), ("90", "90 days"), ("365", "1 year"), ("forever", "Forever")];
+const RETENTION_LABELS: &[&str] = &["30 days", "90 days", "1 year", "Forever"];
+
+#[allow(clippy::too_many_arguments)]
+fn key_select(
+    ui: &Ui,
+    p: &Paint,
+    overlays: &mut Vec<El>,
+    key: &'static str,
+    label: &str,
+    options: &'static KeyOptions,
+    current: &str,
+    apply: fn(&mut Ui, &str),
+) -> El {
+    let known = options.pairs.iter().find(|(v, _)| *v == current).map(|(_, l)| l.as_str());
+    let fallback;
+    let mut sel = rune_kit::Select::new(key, &options.labels)
         .label(label.to_string())
-        .current(Some(&current_label))
+        .current(known)
         .width(210.0)
         .open(ui.popup_is(key))
         .on_toggle(move |ui: &mut Ui| ui.toggle_popup(key))
         .on_close(|ui: &mut Ui| ui.popup = None)
         .on_choose(move |ui: &mut Ui, v: &str, _| {
             ui.popup = None;
-            if let Some((value, _)) = options.iter().find(|(_, l)| l == v) {
+            if let Some((value, _)) = options.pairs.iter().find(|(_, l)| l == v) {
                 apply(ui, value);
             }
-        })
-        .build(&p.k, overlays)
+        });
+    if known.is_none() {
+        fallback = super::home::hotkey_label(current);
+        sel = sel.current_label(Some(fallback.as_str()));
+    }
+    sel.build(&p.k, overlays)
 }
 
 pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
     let st = &ui.settings;
     let keys = section(p, "keys", "Keys", vec![
-        row_item(p, "ptt-row", "Hold to talk", Some("Hold, speak, let go."), select(ui, p, overlays, "ptt", "Hold-to-talk key", ptt_options(), &st.ptt_hotkey, |ui, v| ui.change(|s| s.ptt_hotkey = v.into()))),
-        row_item(p, "toggle-row", "Start / stop", Some("Press once to start, again to finish."), select(ui, p, overlays, "toggle", "Start/stop shortcut", toggle_options(), &st.toggle_hotkey, |ui, v| ui.change(|s| s.toggle_hotkey = v.into()))),
+        row_item(
+            p,
+            "ptt-row",
+            "Hold to talk",
+            Some("Hold, speak, let go."),
+            key_select(ui, p, overlays, "ptt", "Hold-to-talk key", ptt_options(), &st.ptt_hotkey, |ui, v| ui.change(|s| s.ptt_hotkey = v.into())),
+        ),
+        row_item(
+            p,
+            "toggle-row",
+            "Start / stop",
+            Some("Press once to start, again to finish."),
+            key_select(ui, p, overlays, "toggle", "Start/stop shortcut", toggle_options(), &st.toggle_hotkey, |ui, v| ui.change(|s| s.toggle_hotkey = v.into())),
+        ),
         toggle_row(p, "lock-toggle", "Double-tap for hands-free", Some("Tap the hold key twice to keep listening until the next tap."), st.double_tap_lock, |ui: &mut Ui| ui.change(|s| s.double_tap_lock = !s.double_tap_lock)),
     ]);
 
@@ -80,16 +131,19 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
         row_item(p, "hud-row", "Floating bar", None, hud_pos),
     ]);
 
-    let mut mics: Vec<(&'static str, String)> = vec![("", "System default".to_string())];
-    // Device names are dynamic; leak-free mapping through indices.
-    let devices = ui.snap.mic_devices.clone();
-    let current_mic = st.mic_device.clone().unwrap_or_default();
-    let mic_labels: Vec<String> = std::iter::once("System default".to_string()).chain(devices.iter().cloned()).collect();
-    let mic_current = if current_mic.is_empty() { "System default".to_string() } else { current_mic.clone() };
-    mics.clear();
-    let mic_select = rune_kit::Select::new("mic", &mic_labels)
+    let mic_labels: Vec<&str> = std::iter::once("System default")
+        .chain(ui.snap.mic_devices.iter().map(String::as_str))
+        .collect();
+    let selected_mic = st.mic_device.as_deref().unwrap_or("");
+    let mic_known = if selected_mic.is_empty() {
+        Some("System default")
+    } else {
+        ui.snap.mic_devices.iter().find(|d| d.as_str() == selected_mic).map(String::as_str)
+    };
+    let unplugged_label;
+    let mut mic_sel = rune_kit::Select::new("mic", &mic_labels)
         .label("Microphone")
-        .current(Some(&mic_current))
+        .current(mic_known)
         .width(240.0)
         .open(ui.popup_is("mic"))
         .on_toggle(|ui: &mut Ui| ui.toggle_popup("mic"))
@@ -98,28 +152,43 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
             ui.popup = None;
             let choice = (v != "System default").then(|| v.to_string());
             ui.change(|s| s.mic_device = choice);
-        })
-        .build(&p.k, overlays);
+        });
+    if mic_known.is_none() && !selected_mic.is_empty() {
+        unplugged_label = format!("{selected_mic} (unplugged)");
+        mic_sel = mic_sel.current_label(Some(unplugged_label.as_str()));
+    }
+    let mic_select = mic_sel.build(&p.k, overlays);
     let audio = section(p, "audio", "Audio", vec![row_item(p, "mic-row", "Microphone", None, mic_select)]);
 
-    let retention = [("30", "30 days"), ("90", "90 days"), ("365", "1 year"), ("forever", "Forever")];
-    let ret_current = match st.history_retention_days {
-        Some(30) => "30",
-        Some(90) => "90",
-        Some(365) => "365",
-        None => "forever",
-        _ => "90",
+    let (ret_known, ret_custom) = match st.history_retention_days {
+        Some(30) => (Some("30 days"), None),
+        Some(90) => (Some("90 days"), None),
+        Some(365) => (Some("1 year"), None),
+        None => (Some("Forever"), None),
+        Some(days) => (None, Some(format!("{days} days"))),
     };
-    let ret_opts: Vec<(&'static str, String)> = retention.iter().map(|(v, l)| (*v, (*l).to_string())).collect();
-    let keep = select(ui, p, overlays, "retention", "Keep history for", ret_opts, ret_current, |ui, v| {
-        let days = match v {
-            "30" => Some(30),
-            "90" => Some(90),
-            "365" => Some(365),
-            _ => None,
-        };
-        ui.change(|s| s.history_retention_days = days);
-    });
+    let mut keep_sel = rune_kit::Select::new("retention", RETENTION_LABELS)
+        .label("Keep history for")
+        .current(ret_known)
+        .disabled(!st.history_enabled)
+        .width(210.0)
+        .open(st.history_enabled && ui.popup_is("retention"))
+        .on_toggle(|ui: &mut Ui| ui.toggle_popup("retention"))
+        .on_close(|ui: &mut Ui| ui.popup = None)
+        .on_choose(|ui: &mut Ui, v: &str, _| {
+            ui.popup = None;
+            let days = match RETENTION.iter().find(|(_, l)| *l == v).map(|(k, _)| *k) {
+                Some("30") => Some(30),
+                Some("90") => Some(90),
+                Some("365") => Some(365),
+                _ => None,
+            };
+            ui.change(|s| s.history_retention_days = days);
+        });
+    if let Some(ref custom) = ret_custom {
+        keep_sel = keep_sel.current_label(Some(custom.as_str()));
+    }
+    let keep = keep_sel.build(&p.k, overlays);
     let history = section(p, "history-settings", "History", vec![
         toggle_row(p, "history-toggle", "Save dictation history", Some("Stored only on this computer."), st.history_enabled, |ui: &mut Ui| ui.change(|s| s.history_enabled = !s.history_enabled)),
         row_item(p, "retention-row", "Keep for", None, keep),
@@ -142,12 +211,21 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
             ui.change(|s| s.theme = t);
         })
         .build(&p.k);
-    let system = section(p, "system", "System", vec![
+    let mut system_rows = vec![
         toggle_row(p, "login-toggle", "Open at login", Some("Sayzap waits quietly in the menu bar / tray."), st.launch_at_login, |ui: &mut Ui| ui.change(|s| s.launch_at_login = !s.launch_at_login)),
         toggle_row(p, "updates-toggle", "Check for updates", Some("Once a day, against GitHub Releases. Nothing about you is sent."), st.check_updates, |ui: &mut Ui| ui.change(|s| s.check_updates = !s.check_updates)),
         row_item(p, "theme-row", "Appearance", None, theme),
-        row_item(p, "perm-row", "Permissions", Some(if ui.snap.accessibility { "Accessibility: allowed" } else { "Accessibility: not allowed yet" }), button(p, "perm-open", "Review", false, |ui: &mut Ui, _| ui.send(Cmd::RequestAccessibility))),
-    ]);
+    ];
+    if cfg!(target_os = "macos") {
+        system_rows.push(row_item(
+            p,
+            "perm-row",
+            "Permissions",
+            Some(if ui.snap.accessibility { "Accessibility: allowed" } else { "Accessibility: not allowed yet" }),
+            button(p, "perm-open", "Review", false, |ui: &mut Ui, _| ui.send(Cmd::RequestAccessibility)),
+        ));
+    }
+    let system = section(p, "system", "System", system_rows);
 
     let about_status = ui
         .snap

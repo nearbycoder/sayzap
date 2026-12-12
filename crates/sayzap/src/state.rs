@@ -96,7 +96,7 @@ pub struct UpdateView {
 }
 
 /// Everything the controller knows that the window shows.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
     pub engine: EngineStatus,
     pub installed: Vec<String>,
@@ -114,6 +114,31 @@ pub struct Snapshot {
     pub mic_devices: Vec<String>,
     pub bench: Option<String>,
     pub session: String,
+}
+
+impl Default for Snapshot {
+    fn default() -> Self {
+        Self {
+            engine: EngineStatus::default(),
+            installed: Vec::new(),
+            downloads: BTreeMap::new(),
+            machine: None,
+            recommendation: None,
+            stats: Stats::default(),
+            // Default to true so non-macOS builds and the initial frame before the first
+            // controller snapshot don't flash a false macOS Accessibility warning.
+            accessibility: true,
+            mic: MicState::default(),
+            hotkey_error: None,
+            dictating: false,
+            last: None,
+            update: None,
+            update_status: None,
+            mic_devices: Vec::new(),
+            bench: None,
+            session: String::new(),
+        }
+    }
 }
 
 impl Snapshot {
@@ -157,13 +182,30 @@ pub enum OnboardingStep {
 }
 
 impl OnboardingStep {
-    pub fn steps() -> Vec<OnboardingStep> {
-        let mut v = vec![OnboardingStep::Welcome, OnboardingStep::Microphone];
-        if cfg!(target_os = "macos") {
-            v.push(OnboardingStep::Accessibility);
+    pub fn steps() -> &'static [OnboardingStep] {
+        #[cfg(target_os = "macos")]
+        {
+            &[
+                OnboardingStep::Welcome,
+                OnboardingStep::Microphone,
+                OnboardingStep::Accessibility,
+                OnboardingStep::Hotkey,
+                OnboardingStep::Models,
+                OnboardingStep::Try,
+                OnboardingStep::Done,
+            ]
         }
-        v.extend([OnboardingStep::Hotkey, OnboardingStep::Models, OnboardingStep::Try, OnboardingStep::Done]);
-        v
+        #[cfg(not(target_os = "macos"))]
+        {
+            &[
+                OnboardingStep::Welcome,
+                OnboardingStep::Microphone,
+                OnboardingStep::Hotkey,
+                OnboardingStep::Models,
+                OnboardingStep::Try,
+                OnboardingStep::Done,
+            ]
+        }
     }
 }
 
@@ -190,6 +232,9 @@ pub struct Ui {
     pub sent: Vec<Cmd>,
     pub app: Option<rune::AppHandle<Ui>>,
     pub toggle_shortcut: Option<rune::ShortcutId>,
+    /// Start/stop shortcut registration error (kept separate from `snap.hotkey_error` so
+    /// controller snapshot pushes never wipe it out).
+    pub toggle_hotkey_error: Option<String>,
     pub dark_override: Option<bool>,
 }
 
@@ -214,13 +259,15 @@ impl Ui {
             sent: Vec::new(),
             app: None,
             toggle_shortcut: None,
+            toggle_hotkey_error: None,
             dark_override: None,
         }
     }
 
     pub fn send(&mut self, cmd: Cmd) {
         if let Some(tx) = &self.ctrl {
-            let _ = tx.send(cmd.clone());
+            let _ = tx.send(cmd);
+            return;
         }
         self.sent.push(cmd);
         if self.sent.len() > 64 {
@@ -233,7 +280,7 @@ impl Ui {
         let old_toggle = self.settings.toggle_hotkey.clone();
         f(&mut self.settings);
         if self.settings.toggle_hotkey != old_toggle {
-            self.snap.hotkey_error = None;
+            self.toggle_hotkey_error = None;
             crate::shortcuts::register_toggle(self);
         }
         let s = Box::new(self.settings.clone());

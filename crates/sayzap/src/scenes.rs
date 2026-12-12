@@ -1,7 +1,7 @@
 //! Named demo states for headless renders (`--snap out.png --scene NAME`), the UI tests and the
 //! website's screenshots. Each puts the window into one recognizable situation with sample data.
 
-use chrono::{Duration, Utc};
+use chrono::{Duration, Local, TimeZone, Utc};
 use rune::TextEdit;
 use sayzap_core::history::{Entry, Stats};
 use sayzap_core::models::{Machine, Recommendation};
@@ -56,10 +56,17 @@ pub fn demo_snapshot() -> Snapshot {
 }
 
 pub fn demo_history() -> Vec<Entry> {
-    let now = Utc::now();
-    let mk = |mins: i64, text: &str, raw: &str, app: &str, style: Style, lang: &str| Entry {
-        id: (now - Duration::minutes(mins)).timestamp_millis(),
-        at: now - Duration::minutes(mins),
+    // Anchor at local 14:30 today so screenshots and tests show stable "Today" / "Yesterday" labels
+    // with deterministic entry IDs regardless of wall-clock hour.
+    let anchor = Local::now()
+        .date_naive()
+        .and_hms_opt(14, 30, 0)
+        .and_then(|dt| Local.from_local_datetime(&dt).earliest())
+        .map(|dt| dt.with_timezone(&Utc))
+        .unwrap_or_else(Utc::now);
+    let mk = |id: i64, mins: i64, text: &str, raw: &str, app: &str, style: Style, lang: &str| Entry {
+        id,
+        at: anchor - Duration::minutes(mins),
         text: text.into(),
         raw: raw.into(),
         app: Some(app.into()),
@@ -69,11 +76,11 @@ pub fn demo_history() -> Vec<Entry> {
         inserted: true,
     };
     vec![
-        mk(3, "Hey Sam, the launch deck is ready for review. I moved the architecture slide to the end and tightened the demo script.", "um hey sam the launch deck is uh ready for review", "Slack", Style::Chat, "en"),
-        mk(18, "Hi Maria,\n\nThanks for the notes from yesterday. I'll send the revised draft by Thursday.\n\nBest,\nAlex", "hi maria thanks for the notes from yesterday I'll send the draft by friday no actually thursday best alex", "Mail", Style::Email, "en"),
-        mk(64, "Retries the request three times with exponential backoff, then surfaces the last error.", "so this retries the request three times with exponential backoff and then surfaces the last error", "Code", Style::CodeComment, "en"),
-        mk(130, "- Landing page done by Friday\n- Ship v1.0.0 as free & open source (MIT)\n- Test the Linux build on Wayland", "okay so landing page done by friday ship one point oh as free and open source and test linux on wayland", "Notes", Style::Notes, "en"),
-        mk(60 * 26, "Das Meeting ist morgen um 10 Uhr. Bitte bringt die Unterlagen mit.", "ähm das meeting ist morgen um zehn uhr bitte bringt die unterlagen mit", "Mail", Style::Clean, "de"),
+        mk(1, 3, "Hey Sam, the launch deck is ready for review. I moved the architecture slide to the end and tightened the demo script.", "um hey sam the launch deck is uh ready for review", "Slack", Style::Chat, "en"),
+        mk(2, 18, "Hi Maria,\n\nThanks for the notes from yesterday. I'll send the revised draft by Thursday.\n\nBest,\nAlex", "hi maria thanks for the notes from yesterday I'll send the draft by friday no actually thursday best alex", "Mail", Style::Email, "en"),
+        mk(3, 64, "Retries the request three times with exponential backoff, then surfaces the last error.", "so this retries the request three times with exponential backoff and then surfaces the last error", "Code", Style::CodeComment, "en"),
+        mk(4, 130, "- Landing page done by Friday\n- Ship v1.0.0 as free & open source (MIT)\n- Test the Linux build on Wayland", "okay so landing page done by friday ship one point oh as free and open source and test linux on wayland", "Notes", Style::Notes, "en"),
+        mk(5, 60 * 26, "Das Meeting ist morgen um 10 Uhr. Bitte bringt die Unterlagen mit.", "ähm das meeting ist morgen um zehn uhr bitte bringt die unterlagen mit", "Mail", Style::Clean, "de"),
     ]
 }
 
@@ -184,7 +191,10 @@ pub fn ob_done(ui: &mut Ui) {
     onboarding(ui, OnboardingStep::Done);
 }
 
-pub const SCENES: &[(&str, fn(&mut Ui))] = &[
+pub type SceneFn = fn(&mut Ui);
+pub type HudSceneFn = fn(&mut crate::hud::Hud);
+
+pub const SCENES: &[(&str, SceneFn)] = &[
     ("home", home),
     ("home-downloading", home_downloading),
     ("home-needs-access", home_needs_access),
@@ -208,7 +218,7 @@ pub const SCENES: &[(&str, fn(&mut Ui))] = &[
 ];
 
 /// HUD demo states (`sayzap --hud-preview --snap hud.png --scene listening`).
-pub const HUD_SCENES: &[(&str, fn(&mut crate::hud::Hud))] = &[
+pub const HUD_SCENES: &[(&str, HudSceneFn)] = &[
     ("listening", |h| h.phase = crate::hud::Phase::Listening),
     ("listening-empty", |h| {
         h.phase = crate::hud::Phase::Listening;

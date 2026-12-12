@@ -15,7 +15,13 @@ pub fn style_from_label(label: &str) -> Style {
 fn style_card(ui: &Ui, p: &Paint, style: Style) -> El {
     let selected = ui.settings.default_style == style;
     let tint = style_tint(p, style);
-    let mode_tag = if style.uses_llm() { "AI" } else { "INSTANT" };
+    let mode_tag = if !style.uses_llm() {
+        "INSTANT"
+    } else if ui.settings.ai_cleanup {
+        "AI"
+    } else {
+        "RULES"
+    };
     col()
         .key(format!("style-{}", style.id()))
         .role("radio")
@@ -23,6 +29,7 @@ fn style_card(ui: &Ui, p: &Paint, style: Style) -> El {
         .description(style.blurb())
         .checked(selected)
         .focusable(true)
+        .focus_selected(selected)
         .press_on_return()
         .w_full()
         .min_w(0.0)
@@ -53,7 +60,7 @@ fn style_card(ui: &Ui, p: &Paint, style: Style) -> El {
 }
 
 pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
-    let mut grid = col().key("style-grid").role("radiogroup").label("Default style").w_full().auto_fit_columns(185.0).gap(10.0);
+    let mut grid = col().key("style-grid").role("radiogroup").label("Default style").focus_group().w_full().auto_fit_columns(185.0).gap(10.0);
     for style in Style::ALL {
         grid = grid.child(style_card(ui, p, style));
     }
@@ -90,10 +97,31 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
                 });
             })
             .build(&p.k, overlays);
+        let tint = style_tint(p, rule.style);
+        let matcher_chip = el()
+            .key("rule-app")
+            .h(22.0)
+            .px(9.0)
+            .max_w(240.0)
+            .shrink()
+            .min_w(0.0)
+            .center()
+            .radius(11.0)
+            .fill(tint.alpha(if p.dark { 0.18 } else { 0.11 }))
+            .border(p.hair, tint.alpha(if p.dark { 0.30 } else { 0.22 }))
+            .child(
+                text(rule.matcher.clone())
+                    .key("chip-label")
+                    .shrink()
+                    .min_w(0.0)
+                    .truncate()
+                    .font(LABEL)
+                    .color(if p.dark { tint.mix(rune::Color::WHITE, 0.32) } else { tint.mix(rune::Color::BLACK, 0.22) }),
+            );
         rules.push(
-            row().key(format!("rule-{i}")).w_full().min_h(48.0).px(12.0).gap(10.0).center_y()
+            row().key(format!("rule-{}-{}", i, rule.matcher)).w_full().min_h(48.0).px(12.0).gap(10.0).center_y()
                 .child(text("When dictating into").key("rule-when").font(SMALL).color(p.muted()))
-                .child(chip(p, "rule-app", &rule.matcher, style_tint(p, rule.style)))
+                .child(matcher_chip)
                 .child(spacer())
                 .child(select)
                 .child(
@@ -158,5 +186,9 @@ fn add_rule(ui: &mut Ui) {
     }
     let style = ui.rule_style;
     ui.rule_app.clear();
-    ui.change(|s| s.app_rules.insert(0, AppRule::new(&m, style)));
+    let lower = m.to_lowercase();
+    ui.change(|s| {
+        s.app_rules.retain(|r| r.matcher.to_lowercase() != lower);
+        s.app_rules.insert(0, AppRule::new(&m, style));
+    });
 }

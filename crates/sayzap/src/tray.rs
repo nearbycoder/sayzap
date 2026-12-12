@@ -8,13 +8,47 @@ use sayzap_core::settings::Settings;
 
 use crate::state::{Cmd, Page, Snapshot, Ui};
 
-pub type TraySlot = Arc<Mutex<Option<Tray>>>;
+#[derive(PartialEq, Eq)]
+struct TrayKey {
+    dictating: bool,
+    stt_ready: bool,
+    downloading: bool,
+    ptt_hotkey: String,
+    toggle_hotkey: String,
+}
+
+impl TrayKey {
+    fn from_state(s: &Snapshot, settings: &Settings) -> Self {
+        Self {
+            dictating: s.dictating,
+            stt_ready: s.engine.stt.is_some(),
+            downloading: s.downloads.values().any(|d| d.error.is_none()),
+            ptt_hotkey: settings.ptt_hotkey.clone(),
+            toggle_hotkey: settings.toggle_hotkey.clone(),
+        }
+    }
+}
+
+struct TrayState {
+    tray: Option<Tray>,
+    last: Option<TrayKey>,
+}
+
+#[derive(Clone)]
+pub struct TraySlot(Arc<Mutex<TrayState>>);
+
+impl TraySlot {
+    pub fn close(&self) {
+        drop(self.0.lock().unwrap_or_else(|e| e.into_inner()).tray.take());
+    }
+}
 
 const TEMPLATE_44: &[u8] = include_bytes!("../../../assets/icons/tray-template-44.png");
 const COLOR_64: &[u8] = include_bytes!("../../../assets/icons/tray-color-64.png");
 
 fn decode(png_bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    let decoder = png::Decoder::new(std::io::Cursor::new(png_bytes));
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(png_bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
     let mut reader = decoder.read_info().ok()?;
     let mut buf = vec![0; reader.output_buffer_size()?];
     let info = reader.next_frame(&mut buf).ok()?;
@@ -36,6 +70,8 @@ fn open(app: &AppHandle<Ui>, page: Option<Page>) {
     if let Some(page) = page {
         app.update(move |ui, _| {
             ui.page = page;
+            ui.popup = None;
+            ui.confirm_clear = false;
         });
     }
     app.set_dock_icon(true);
@@ -43,10 +79,15 @@ fn open(app: &AppHandle<Ui>, page: Option<Page>) {
 }
 
 pub fn create(app: AppHandle<Ui>, cmd: Sender<Cmd>) -> TraySlot {
-    let slot: TraySlot = Arc::new(Mutex::new(None));
-    let spec = TraySpec::new("io.github.nearbycoder.Sayzap", "Sayzap", icon())
+    let initial_snap = Snapshot::default();
+    let initial_settings = Settings::default();
+    let slot = TraySlot(Arc::new(Mutex::new(TrayState {
+        tray: None,
+        last: Some(TrayKey::from_state(&initial_snap, &initial_settings)),
+    })));
+    let spec = TraySpec::new(crate::APP_ID, "Sayzap", icon())
         .tooltip("Sayzap — hold your key and talk")
-        .menu(menu(&Snapshot::default(), &Settings::default()));
+        .menu(menu(&initial_snap, &initial_settings));
     let a = app.clone();
     match Tray::new(spec, move |event| match event {
         TrayEvent::Activate { token } => {
@@ -75,19 +116,18 @@ pub fn create(app: AppHandle<Ui>, cmd: Sender<Cmd>) -> TraySlot {
         },
         _ => {}
     }) {
-        Ok(t) => *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(t),
+        Ok(t) => slot.0.lock().unwrap_or_else(|e| e.into_inner()).tray = Some(t),
         Err(e) => log::warn!("tray unavailable: {e}"),
     }
     slot
 }
 
 pub(crate) fn menu(s: &Snapshot, settings: &Settings) -> Vec<TrayItem> {
-    let toggle_label = crate::ui::home::hotkey_label(&settings.toggle_hotkey);
     let ready = if s.dictating {
         "Listening…".to_string()
     } else if s.engine.stt.is_some() {
         format!("Ready — hold {}", crate::ui::home::hotkey_label(&settings.ptt_hotkey))
-    } else if !s.downloads.is_empty() {
+    } else if s.downloads.values().any(|d| d.error.is_none()) {
         "Downloading the speech model…".into()
     } else {
         "Getting ready…".into()
@@ -102,7 +142,7 @@ pub(crate) fn menu(s: &Snapshot, settings: &Settings) -> Vec<TrayItem> {
             } else if settings.toggle_hotkey.is_empty() {
                 "Start dictation".to_string()
             } else {
-                format!("Start dictation ({toggle_label})")
+                format!("Start dictation ({})", crate::ui::home::hotkey_label(&settings.toggle_hotkey))
             },
         ),
         TrayItem::Separator,
@@ -115,20 +155,17 @@ pub(crate) fn menu(s: &Snapshot, settings: &Settings) -> Vec<TrayItem> {
     ]
 }
 
-/// Rebuilds the menu when what it shows changed.
+/// Rebuilds the menu only when one of the displayed inputs changed.
 pub fn refresh(slot: &TraySlot, s: &Snapshot, settings: &Settings) {
-    static LAST: Mutex<Option<Vec<String>>> = Mutex::new(None);
-    let items = menu(s, settings);
-    let sig: Vec<String> = items.iter().map(|i| format!("{i:?}")).collect();
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    if last.as_ref() == Some(&sig) {
+    let key = TrayKey::from_state(s, settings);
+    let mut guard = slot.0.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.last.as_ref() == Some(&key) {
         return;
     }
-    *last = Some(sig);
-    if let Ok(guard) = slot.lock() {
-        if let Some(t) = guard.as_ref() {
-            t.set_menu(items);
-            t.set_tooltip(if s.dictating { "Sayzap — listening" } else { "Sayzap — hold your key and talk" });
-        }
-    }
+    let Some(t) = guard.tray.as_ref() else {
+        return;
+    };
+    t.set_menu(menu(s, settings));
+    t.set_tooltip(if s.dictating { "Sayzap — listening" } else { "Sayzap — hold your key and talk" });
+    guard.last = Some(key);
 }

@@ -15,6 +15,7 @@ const CREDITS: &[(&str, &str, &str)] = &[
     ("Rune", "Native GPU-rendered Rust UI framework", "MIT"),
     ("Bricolage Grotesque, Inter & JetBrains Mono", "Bundled self-hosted typefaces", "OFL-1.1"),
 ];
+const CREDIT_KEYS: [&str; 5] = ["credit-0", "credit-1", "credit-2", "credit-3", "credit-4"];
 
 pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
     let s = &ui.snap;
@@ -69,40 +70,45 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
             .child(text("Sayzap only goes online to download the models you choose (from Hugging Face) and, if you leave it on, to check GitHub Releases for updates.").key("privacy-2").wrap().font(SMALL).color(p.muted())),
     ]);
 
-    let credit_rows: Vec<El> = CREDITS
-        .iter()
-        .enumerate()
-        .map(|(i, (name, desc, lic))| {
-            row_item(
-                p,
-                &format!("credit-{i}"),
-                name,
-                Some(desc),
-                el().key("credit-lic").h(22.0).px(8.0).center().radius(6.0).fill(p.surface_inset)
-                    .child(text(*lic).font(MICRO_MONO).color(p.muted())),
-            )
-        })
-        .collect();
-    let credits = section(p, "credits", "Built with open source", credit_rows);
-
-    let notices = section(p, "notices", "Full third-party notices", vec![
-        col().key("notices-wrap").w_full().padding(10.0).child(
-            col().key("notices-body")
-                .w_full()
-                .h(180.0)
-                .min_h(0.0)
-                .radius(10.0)
-                .clip_rounded(10.0)
-                .fill(p.surface_inset)
-                .border(p.hair, p.t.separator)
-                .scroll(rune::ScrollSpec::default())
-                .child(
-                    col().key("notices-pad").w_full().padding(14.0)
-                        .child(text(NOTICES).key("notices-text").w_full().wrap().font(MONO).color(p.muted()).selectable(true)),
+    let theme_key = (p.dark, p.hair.to_bits());
+    let credits = rune::memo("about-credits", theme_key, || {
+        let credit_rows: Vec<El> = CREDITS
+            .iter()
+            .enumerate()
+            .map(|(i, (name, desc, lic))| {
+                row_item(
+                    p,
+                    CREDIT_KEYS[i],
+                    name,
+                    Some(desc),
+                    el().key("credit-lic").h(22.0).px(8.0).center().radius(6.0).fill(p.surface_inset)
+                        .child(text(*lic).font(MICRO_MONO).color(p.muted())),
                 )
-                .scroll_bar(&p.k),
-        ),
-    ]);
+            })
+            .collect();
+        section(p, "credits", "Built with open source", credit_rows)
+    });
+
+    let notices = rune::memo("about-notices", theme_key, || {
+        section(p, "notices", "Full third-party notices", vec![
+            col().key("notices-wrap").w_full().padding(10.0).child(
+                col().key("notices-body")
+                    .w_full()
+                    .h(180.0)
+                    .min_h(0.0)
+                    .radius(10.0)
+                    .clip_rounded(10.0)
+                    .fill(p.surface_inset)
+                    .border(p.hair, p.t.separator)
+                    .scroll(rune::ScrollSpec::default())
+                    .child(
+                        col().key("notices-pad").w_full().padding(14.0)
+                            .child(text(NOTICES).key("notices-text").w_full().wrap().font(MONO).color(p.muted()).selectable(true)),
+                    )
+                    .scroll_bar(&p.k),
+            ),
+        ])
+    });
 
     let body = col().key("about").w_full().gap(18.0)
         .child(head)
