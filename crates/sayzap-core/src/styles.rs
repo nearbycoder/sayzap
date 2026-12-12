@@ -99,13 +99,13 @@ impl AppRule {
         if !self.enabled {
             return false;
         }
-        let m = self.matcher.trim().to_lowercase();
+        let m = self.matcher.trim();
         if m.is_empty() {
             return false;
         }
-        app.id.to_lowercase().contains(&m)
-            || app.name.to_lowercase().contains(&m)
-            || (self.match_title && app.window_title.to_lowercase().contains(&m))
+        crate::contains_ignore_case_any(&app.id, m)
+            || crate::contains_ignore_case_any(&app.name, m)
+            || (self.match_title && crate::contains_ignore_case_any(&app.window_title, m))
     }
 }
 

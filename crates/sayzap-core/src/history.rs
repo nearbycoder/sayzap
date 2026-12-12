@@ -1,10 +1,11 @@
 //! Local, searchable history of dictations: an append-only JSON-lines file in the data folder.
 //! Nothing leaves the machine; it can be switched off or auto-pruned in Settings.
 
-use std::io::Write;
+use std::cell::Cell;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Local, Utc};
+use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::styles::Style;
@@ -39,18 +40,62 @@ pub struct History {
     path: PathBuf,
     /// Oldest first.
     entries: Vec<Entry>,
+    /// Precomputed word counts matching `entries` 1:1.
+    word_counts: Vec<u64>,
+    total_words: u64,
+    total_audio_ms: u64,
+    sorted_by_id: bool,
+    /// Cached `(local_date, words_today, dictations_today)` so `stats()` is O(1) between mutations.
+    today_cache: Cell<Option<(NaiveDate, u64, u64)>>,
 }
 
 impl History {
     pub fn load(path: &Path) -> Self {
-        let entries = std::fs::read_to_string(path)
-            .map(|text| text.lines().filter_map(|l| serde_json::from_str::<Entry>(l).ok()).collect())
-            .unwrap_or_default();
-        Self { path: path.to_path_buf(), entries }
+        let mut entries: Vec<Entry> = Vec::new();
+        let mut word_counts = Vec::new();
+        let mut total_words = 0u64;
+        let mut total_audio_ms = 0u64;
+        let mut sorted_by_id = true;
+        if let Ok(file) = std::fs::File::open(path) {
+            let mut reader = BufReader::with_capacity(64 * 1024, file);
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                if let Ok(e) = serde_json::from_str::<Entry>(&line) {
+                    if let Some(prev) = entries.last()
+                        && e.id <= prev.id
+                    {
+                        sorted_by_id = false;
+                    }
+                    let words = crate::cleanup::word_count(&e.text) as u64;
+                    total_words += words;
+                    total_audio_ms += e.audio_ms;
+                    word_counts.push(words);
+                    entries.push(e);
+                }
+                line.clear();
+            }
+        }
+        Self {
+            path: path.to_path_buf(),
+            entries,
+            word_counts,
+            total_words,
+            total_audio_ms,
+            sorted_by_id,
+            today_cache: Cell::new(None),
+        }
     }
 
     pub fn in_memory() -> Self {
-        Self { path: PathBuf::new(), entries: Vec::new() }
+        Self {
+            path: PathBuf::new(),
+            entries: Vec::new(),
+            word_counts: Vec::new(),
+            total_words: 0,
+            total_audio_ms: 0,
+            sorted_by_id: true,
+            today_cache: Cell::new(None),
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -67,34 +112,69 @@ impl History {
     }
 
     pub fn get(&self, id: i64) -> Option<&Entry> {
-        self.entries.iter().find(|e| e.id == id)
+        if self.sorted_by_id {
+            self.entries.binary_search_by_key(&id, |e| e.id).ok().map(|i| &self.entries[i])
+        } else {
+            self.entries.iter().find(|e| e.id == id)
+        }
     }
 
     pub fn add(&mut self, mut entry: Entry) -> std::io::Result<i64> {
-        if let Some(last) = self.entries.last() {
-            if entry.id <= last.id {
-                entry.id = last.id + 1;
-            }
+        if let Some(last) = self.entries.last()
+            && entry.id <= last.id
+        {
+            entry.id = last.id + 1;
         }
         let id = entry.id;
         if !self.path.as_os_str().is_empty() {
             if let Some(dir) = self.path.parent() {
                 std::fs::create_dir_all(dir)?;
             }
+            let mut buf = Vec::with_capacity(entry.text.len() + entry.raw.len() + 192);
+            serde_json::to_writer(&mut buf, &entry).map_err(std::io::Error::other)?;
+            buf.push(b'\n');
             let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&self.path)?;
-            writeln!(f, "{}", serde_json::to_string(&entry).map_err(std::io::Error::other)?)?;
+            f.write_all(&buf)?;
         }
+        let words = crate::cleanup::word_count(&entry.text) as u64;
+        self.total_words += words;
+        self.total_audio_ms += entry.audio_ms;
+        if let Some((day, wt, dt)) = self.today_cache.get() {
+            if entry.at.with_timezone(&Local).date_naive() == day {
+                self.today_cache.set(Some((day, wt + words, dt + 1)));
+            } else {
+                self.today_cache.set(None);
+            }
+        }
+        self.word_counts.push(words);
         self.entries.push(entry);
         Ok(id)
     }
 
     pub fn delete(&mut self, id: i64) -> std::io::Result<()> {
-        self.entries.retain(|e| e.id != id);
+        let pos = if self.sorted_by_id {
+            self.entries.binary_search_by_key(&id, |e| e.id).ok()
+        } else {
+            self.entries.iter().position(|e| e.id == id)
+        };
+        let Some(idx) = pos else {
+            return Ok(());
+        };
+        let removed = self.entries.remove(idx);
+        let words = self.word_counts.remove(idx);
+        self.total_words = self.total_words.saturating_sub(words);
+        self.total_audio_ms = self.total_audio_ms.saturating_sub(removed.audio_ms);
+        self.today_cache.set(None);
         self.rewrite()
     }
 
     pub fn clear(&mut self) -> std::io::Result<()> {
         self.entries.clear();
+        self.word_counts.clear();
+        self.total_words = 0;
+        self.total_audio_ms = 0;
+        self.sorted_by_id = true;
+        self.today_cache.set(None);
         self.rewrite()
     }
 
@@ -102,9 +182,25 @@ impl History {
     pub fn prune(&mut self, days: u32, now: DateTime<Utc>) -> std::io::Result<usize> {
         let cutoff = now - chrono::Duration::days(days as i64);
         let before = self.entries.len();
-        self.entries.retain(|e| e.at >= cutoff);
+        let mut keep_entries = Vec::with_capacity(self.entries.len());
+        let mut keep_words = Vec::with_capacity(self.word_counts.len());
+        let mut total_words = 0u64;
+        let mut total_audio_ms = 0u64;
+        for (e, w) in self.entries.drain(..).zip(self.word_counts.drain(..)) {
+            if e.at >= cutoff {
+                total_words += w;
+                total_audio_ms += e.audio_ms;
+                keep_entries.push(e);
+                keep_words.push(w);
+            }
+        }
+        self.entries = keep_entries;
+        self.word_counts = keep_words;
+        self.total_words = total_words;
+        self.total_audio_ms = total_audio_ms;
         let removed = before - self.entries.len();
         if removed > 0 {
+            self.today_cache.set(None);
             self.rewrite()?;
         }
         Ok(removed)
@@ -114,45 +210,70 @@ impl History {
         if self.path.as_os_str().is_empty() {
             return Ok(());
         }
-        let mut out = String::new();
+        let mut out = Vec::with_capacity(self.entries.len() * 256);
         for e in &self.entries {
-            out.push_str(&serde_json::to_string(e).map_err(std::io::Error::other)?);
-            out.push('\n');
+            serde_json::to_writer(&mut out, e).map_err(std::io::Error::other)?;
+            out.push(b'\n');
         }
-        crate::write_atomic(&self.path, out.as_bytes())
+        crate::write_atomic(&self.path, &out)
     }
 
     /// Case-insensitive search over the text, the raw transcript and the app name. Every word of
     /// the query must match somewhere. Newest first.
     pub fn search(&self, query: &str) -> Vec<&Entry> {
         let terms: Vec<String> = query.split_whitespace().map(|t| t.to_lowercase()).collect();
+        if terms.is_empty() {
+            return self.entries.iter().rev().collect();
+        }
         self.entries
             .iter()
             .rev()
             .filter(|e| {
-                if terms.is_empty() {
-                    return true;
-                }
-                let hay = format!("{} {} {}", e.text, e.raw, e.app.as_deref().unwrap_or("")).to_lowercase();
-                terms.iter().all(|t| hay.contains(t.as_str()))
+                terms.iter().all(|term| {
+                    crate::contains_ignore_case(&e.text, term)
+                        || crate::contains_ignore_case(&e.raw, term)
+                        || e.app.as_deref().is_some_and(|a| crate::contains_ignore_case(a, term))
+                })
             })
             .collect()
     }
 
     pub fn stats(&self, now: DateTime<Utc>) -> Stats {
         let today = now.with_timezone(&Local).date_naive();
-        let mut s = Stats::default();
-        for e in &self.entries {
-            let words = crate::cleanup::word_count(&e.text) as u64;
-            s.total_words += words;
-            s.total_audio_ms += e.audio_ms;
-            s.dictations += 1;
-            if e.at.with_timezone(&Local).date_naive() == today {
-                s.words_today += words;
-                s.dictations_today += 1;
+        let (words_today, dictations_today) = match self.today_cache.get() {
+            Some((day, wt, dt)) if day == today => (wt, dt),
+            _ => {
+                // Compute UTC bounds of the local calendar day once rather than converting every
+                // entry's timestamp to Local time.
+                let bounds = today.and_hms_opt(0, 0, 0).and_then(|start| {
+                    let next = today.succ_opt()?.and_hms_opt(0, 0, 0)?;
+                    let lo = Local.from_local_datetime(&start).earliest()?.with_timezone(&Utc);
+                    let hi = Local.from_local_datetime(&next).earliest()?.with_timezone(&Utc);
+                    Some((lo, hi))
+                });
+                let mut wt = 0u64;
+                let mut dt = 0u64;
+                for (e, &words) in self.entries.iter().zip(&self.word_counts) {
+                    let is_today = match bounds {
+                        Some((lo, hi)) => e.at >= lo && e.at < hi,
+                        None => e.at.with_timezone(&Local).date_naive() == today,
+                    };
+                    if is_today {
+                        wt += words;
+                        dt += 1;
+                    }
+                }
+                self.today_cache.set(Some((today, wt, dt)));
+                (wt, dt)
             }
+        };
+        Stats {
+            words_today,
+            dictations_today,
+            total_words: self.total_words,
+            total_audio_ms: self.total_audio_ms,
+            dictations: self.entries.len() as u64,
         }
-        s
     }
 }
 
@@ -174,6 +295,7 @@ impl Stats {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn entry(text: &str, raw: &str, app: Option<String>, style: Style, language: Option<String>, audio_ms: u64, inserted: bool, now: DateTime<Utc>) -> Entry {
     Entry { id: now.timestamp_millis(), at: now, text: text.into(), raw: raw.into(), app, style, language, audio_ms, inserted }
 }

@@ -95,19 +95,32 @@ fn examples(style: Style) -> &'static [(&'static str, &'static str)] {
 
 /// Builds the chat for one rewrite.
 pub fn build(style: Style, text: &str, vocabulary: &[String], language: Option<&str>) -> Vec<ChatMessage> {
-    let mut system = format!(
-        "{CORE}\n\n{}\n\nSelf-corrections always win: when the speaker says \"no wait\", \"I mean\", \"actually\" or \"scratch that\", drop what they took back.",
-        style_rules(style)
-    );
-    let vocab: Vec<&str> = vocabulary.iter().map(|w| w.trim()).filter(|w| !w.is_empty()).take(50).collect();
-    if !vocab.is_empty() {
-        system.push_str(&format!("\n\nSpell these terms exactly like this when they appear: {}.", vocab.join(", ")));
+    let rules = style_rules(style);
+    let mut system = String::with_capacity(CORE.len() + rules.len() + 256);
+    system.push_str(CORE);
+    system.push_str("\n\n");
+    system.push_str(rules);
+    system.push_str("\n\nSelf-corrections always win: when the speaker says \"no wait\", \"I mean\", \"actually\" or \"scratch that\", drop what they took back.");
+    let mut vocab = vocabulary.iter().map(|w| w.trim()).filter(|w| !w.is_empty()).take(50).peekable();
+    if vocab.peek().is_some() {
+        system.push_str("\n\nSpell these terms exactly like this when they appear: ");
+        for (i, w) in vocab.enumerate() {
+            if i > 0 {
+                system.push_str(", ");
+            }
+            system.push_str(w);
+        }
+        system.push('.');
     }
     if let Some(lang) = language.filter(|l| !l.starts_with("en")) {
-        system.push_str(&format!("\n\nThe dictation is in the language with code \"{lang}\". Reply in that language."));
+        system.push_str("\n\nThe dictation is in the language with code \"");
+        system.push_str(lang);
+        system.push_str("\". Reply in that language.");
     }
-    let mut messages = vec![ChatMessage::new("system", system)];
-    for (input, output) in examples(style) {
+    let ex = examples(style);
+    let mut messages = Vec::with_capacity(1 + ex.len() * 2 + 1);
+    messages.push(ChatMessage::new("system", system));
+    for (input, output) in ex {
         messages.push(ChatMessage::new("user", wrap(input)));
         messages.push(ChatMessage::new("assistant", *output));
     }
@@ -116,9 +129,17 @@ pub fn build(style: Style, text: &str, vocabulary: &[String], language: Option<&
 }
 
 fn wrap(text: &str) -> String {
-    // Tags in the dictation itself can't close ours.
-    let safe = text.replace("<dictation>", "‹dictation›").replace("</dictation>", "‹/dictation›");
-    format!("<dictation>{safe}</dictation>")
+    let mut out = String::with_capacity(text.len() + "<dictation></dictation>".len());
+    out.push_str("<dictation>");
+    if !text.contains("<dictation>") && !text.contains("</dictation>") {
+        out.push_str(text);
+    } else {
+        // Tags in the dictation itself can't close ours.
+        let safe = text.replace("<dictation>", "‹dictation›").replace("</dictation>", "‹/dictation›");
+        out.push_str(&safe);
+    }
+    out.push_str("</dictation>");
+    out
 }
 
 /// Generation budget: rewrites stay close to the input's length.
@@ -133,18 +154,23 @@ pub fn max_tokens(text: &str, style: Style) -> u32 {
 
 /// Accepts the model's output, or returns `None` so the caller falls back to the tidied text.
 pub fn accept(input: &str, output: &str, style: Style) -> Option<String> {
-    let mut out = output.trim().to_string();
-    // Peel wrappers the model sometimes adds anyway.
+    let mut out = output.trim();
+    // Peel wrappers the model sometimes adds anyway (zero allocations while slicing).
     for prefix in ["<dictation>", "Edited text:", "Here is the edited text:", "Here's the edited text:", "Sure, here", "Sure! Here"] {
         if let Some(rest) = out.strip_prefix(prefix) {
-            out = rest.trim_start_matches(|c: char| c == ':' || c.is_whitespace()).to_string();
+            out = rest.trim_start_matches(|c: char| c == ':' || c.is_whitespace());
         }
     }
     if let Some(rest) = out.strip_suffix("</dictation>") {
-        out = rest.trim().to_string();
+        out = rest.trim();
     }
-    if out.len() >= 2 && ((out.starts_with('"') && out.ends_with('"')) || (out.starts_with('“') && out.ends_with('”'))) && !input.trim().starts_with('"') {
-        out = out.trim_matches(|c| c == '"' || c == '“' || c == '”').trim().to_string();
+    let input_trimmed = input.trim();
+    if !input_trimmed.starts_with(['"', '“']) {
+        if let Some(inner) = out.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+            out = inner.trim();
+        } else if let Some(inner) = out.strip_prefix('“').and_then(|s| s.strip_suffix('”')) {
+            out = inner.trim();
+        }
     }
     if out.is_empty() || out.contains("<dictation") || out.contains("</dictation") || out.contains("<|im_") {
         return None;
@@ -161,29 +187,35 @@ pub fn accept(input: &str, output: &str, style: Style) -> Option<String> {
     if ratio < lo || ratio > hi {
         return None;
     }
-    if overlap(input, &out) < overlap_min {
+    if overlap(input, out) < overlap_min {
         return None;
     }
-    Some(out)
+    Some(out.to_string())
 }
 
 /// Share of the output's words that also occur in the input (catches answers and inventions).
 fn overlap(input: &str, output: &str) -> f32 {
-    let norm = |s: &str| -> Vec<String> {
-        s.split(|c: char| !c.is_alphanumeric())
-            .filter(|w| !w.is_empty())
-            .map(|w| w.to_lowercase())
-            .collect()
-    };
-    let inw: std::collections::HashSet<String> = norm(input).into_iter().collect();
-    let outw = norm(output);
-    if outw.is_empty() {
-        return 0.0;
+    fn words(s: &str) -> impl Iterator<Item = &str> {
+        s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty())
     }
+    let inw: std::collections::HashSet<String> = words(input).map(|w| w.to_lowercase()).collect();
     // Words a rewrite legitimately adds.
     const FREE: &[&str] = &["hi", "hello", "hey", "dear", "best", "thanks", "thank", "you", "regards", "cheers", "a", "an", "the", "and", "to", "is", "s", "t"];
-    let hits = outw.iter().filter(|w| inw.contains(*w) || FREE.contains(&w.as_str()) || w.chars().all(|c| c.is_ascii_digit())).count();
-    hits as f32 / outw.len() as f32
+    let mut total = 0usize;
+    let mut hits = 0usize;
+    for w in words(output) {
+        total += 1;
+        if w.bytes().all(|b| b.is_ascii_digit())
+            || (w.is_ascii() && FREE.iter().any(|&f| w.eq_ignore_ascii_case(f)))
+            || inw.contains(&w.to_lowercase())
+        {
+            hits += 1;
+        }
+    }
+    if total == 0 {
+        return 0.0;
+    }
+    hits as f32 / total as f32
 }
 
 #[cfg(test)]
