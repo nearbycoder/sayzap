@@ -105,14 +105,14 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
                             .child(
                                 rune_kit::IconButton::new(&I_COPY)
                                     .label("Copy")
-                                    .on_press_tx(move |ui: &mut Ui, _| ui.send(Cmd::Copy(txt.clone())))
+                                    .on_press(move |ui: &mut Ui| ui.send(Cmd::Copy(txt.clone())))
                                     .build(&p.k)
                                     .key("entry-copy"),
                             )
                             .child(
                                 rune_kit::IconButton::new(&I_TRASH)
                                     .label("Delete")
-                                    .on_press_tx(move |ui: &mut Ui, _| {
+                                    .on_press(move |ui: &mut Ui| {
                                         ui.history.retain(|h| h.id != id);
                                         ui.send(Cmd::HistoryDelete(id));
                                     })
@@ -137,7 +137,7 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
                 .child(
                     rune_kit::Button::new("Delete everything")
                         .variant(rune_kit::ButtonVariant::Danger)
-                        .on_press_tx(|ui: &mut Ui, _| {
+                        .on_press(|ui: &mut Ui| {
                             ui.confirm_clear = false;
                             ui.history.clear();
                             ui.send(Cmd::HistoryClear);

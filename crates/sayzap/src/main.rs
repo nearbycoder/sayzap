@@ -61,7 +61,7 @@ fn hud_preview() {
         poll: Some(hud::demo_poll),
         ..AppSpec::new("Sayzap HUD", hud::SIZE, Hud::preview, hud::view)
     };
-    App::new(spec).window_options(WindowOptions { transparent: true, borderless: true, ..Default::default() }).run();
+    App::new(spec).window_options(WindowOptions::default().transparent(true).borderless(true)).run();
 }
 
 fn main() {
@@ -121,7 +121,9 @@ fn main() {
     let wave = Waveform::new();
     let elapsed = LiveText::new("0:00");
     let hud_handle = app.overlay(
-        OverlaySpec { name: "sayzap-hud", size: hud::SIZE, edge: controller::hud_edge_for(&settings), margin: 72.0, align: rune::Align::Center, inset: 0.0, interactive: false, view: hud::view }
+        OverlaySpec::new("sayzap-hud", hud::SIZE, hud::view)
+            .edge(controller::hud_edge_for(&settings))
+            .margin(72.0)
             .options(OverlayOptions { prewarm: true, ..Default::default() }),
         Hud::new(wave.clone(), elapsed.clone()),
     );

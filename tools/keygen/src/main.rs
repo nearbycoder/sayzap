@@ -10,7 +10,6 @@
 use anyhow::{Context, Result, bail};
 use base64::Engine;
 use ed25519_dalek::{Signer, SigningKey};
-use rand_core::OsRng;
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -20,7 +19,9 @@ fn main() -> Result<()> {
     };
     match cmd.as_str() {
         "keypair" => {
-            let key = SigningKey::generate(&mut OsRng);
+            let mut seed = [0u8; 32];
+            getrandom::fill(&mut seed).map_err(|e| anyhow::anyhow!("CSPRNG failed: {e}"))?;
+            let key = SigningKey::from_bytes(&seed);
             println!(
                 "{}",
                 serde_json::to_string_pretty(&serde_json::json!({

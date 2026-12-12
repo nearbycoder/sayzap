@@ -270,7 +270,7 @@ pub fn keycap(p: &Paint, key: &str, label: &str, big: bool) -> El {
 
 pub fn button(p: &Paint, key: &str, label: &str, primary: bool, f: impl Fn(&mut crate::state::Ui, &mut rune::Tx) + 'static) -> El {
     let variant = if primary { rune_kit::ButtonVariant::Contrast } else { rune_kit::ButtonVariant::Neutral };
-    rune_kit::Button::new(label.to_string()).variant(variant).on_press_tx(f).build(&p.k).key(key.to_string())
+    rune_kit::Button::new(label.to_string()).variant(variant).on_press(f).build(&p.k).key(key.to_string())
 }
 
 /// The brand call-to-action: Volt→Pop gradient pill with crisp focus ring and tactile depth.
@@ -290,7 +290,7 @@ pub fn cta(p: &Paint, key: &str, label: &str, f: impl Fn(&mut crate::state::Ui, 
         .hover_border(Color::WHITE.alpha(0.55))
         .press_scale(0.97)
         .cursor(rune::Cursor::Pointer)
-        .on_press_tx(f)
+        .on_press(f)
         .child(text(label.to_string()).key("cta-label").font(TextStyle::new(13.5, 700.0)).color(Color::WHITE).a11y_hidden())
 }
 
@@ -305,7 +305,7 @@ pub fn link(p: &Paint, key: &str, label: &str, f: impl Fn(&mut crate::state::Ui,
         .radius(6.0)
         .hover(p.volt.alpha(0.10))
         .cursor(rune::Cursor::Pointer)
-        .on_press_tx(f)
+        .on_press(f)
         .child(text(label.to_string()).key("link-label").font(LABEL).color(p.volt).a11y_hidden())
 }
 

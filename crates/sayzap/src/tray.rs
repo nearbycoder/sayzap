@@ -14,9 +14,9 @@ const TEMPLATE_44: &[u8] = include_bytes!("../../../assets/icons/tray-template-4
 const COLOR_64: &[u8] = include_bytes!("../../../assets/icons/tray-color-64.png");
 
 fn decode(png_bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    let decoder = png::Decoder::new(png_bytes);
+    let decoder = png::Decoder::new(std::io::Cursor::new(png_bytes));
     let mut reader = decoder.read_info().ok()?;
-    let mut buf = vec![0; reader.output_buffer_size()];
+    let mut buf = vec![0; reader.output_buffer_size()?];
     let info = reader.next_frame(&mut buf).ok()?;
     buf.truncate(info.buffer_size());
     Some((info.width, info.height, buf))

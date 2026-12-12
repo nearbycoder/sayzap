@@ -56,7 +56,7 @@ fn model_row(ui: &Ui, p: &Paint, m: &'static ModelSpec) -> El {
         } else {
             rune_kit::Button::new("Cancel")
                 .variant(rune_kit::ButtonVariant::Ghost)
-                .on_press_tx(move |ui: &mut Ui, _| ui.send(Cmd::CancelDownload(id.into())))
+                .on_press(move |ui: &mut Ui| ui.send(Cmd::CancelDownload(id.into())))
                 .build(&p.k)
                 .key("dl-cancel")
         }
