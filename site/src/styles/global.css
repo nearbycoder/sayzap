@@ -24,8 +24,7 @@
 }
 
 /* ---------- Tokens: light (default) ---------- */
-:root,
-.theme-light {
+:root {
   --ink: #0f0e14;
   --paper: #fbf8f3;
   --volt: #7c5cff;
@@ -425,19 +424,8 @@ b {
   margin-bottom: clamp(36px, 5vw, 64px);
   max-width: 860px;
 }
-.section-head--center {
-  margin-inline: auto;
-  text-align: center;
-  justify-items: center;
-}
 
 /* ---------- Type ---------- */
-.display {
-  font-size: var(--fs-display);
-  line-height: 0.88;
-  letter-spacing: -0.045em;
-  font-weight: 800;
-}
 .h2 {
   font-size: var(--fs-h2);
   line-height: 0.95;
@@ -492,13 +480,6 @@ b {
   background-clip: text;
   -webkit-text-fill-color: transparent;
   color: var(--volt-ink);
-}
-.strike {
-  position: relative;
-  color: var(--text-2);
-  text-decoration: line-through;
-  text-decoration-color: var(--pop);
-  text-decoration-thickness: 0.12em;
 }
 .num {
   font-variant-numeric: tabular-nums;
@@ -562,18 +543,6 @@ b {
   --btn-fg: #fff;
   --btn-border: var(--ink);
 }
-.btn--ink {
-  --btn-bg: var(--text);
-  --btn-fg: var(--bg);
-  --btn-border: var(--text);
-}
-.btn--ghost {
-  --btn-bg: transparent;
-  --btn-shadow: none;
-}
-.btn--ghost:hover {
-  box-shadow: var(--shadow-hard-sm);
-}
 .btn--lg {
   min-height: 58px;
   padding: 0 28px;
@@ -609,29 +578,9 @@ b {
   color: var(--text);
   background: var(--surface);
 }
-.chip--mint {
-  border-color: transparent;
-  background: var(--mint);
-  color: var(--ink);
-}
 .chip--zap {
   border-color: transparent;
   background: var(--zap);
-  color: var(--ink);
-}
-.chip--pop {
-  border-color: transparent;
-  background: var(--pop);
-  color: var(--ink);
-}
-.chip--volt {
-  border-color: transparent;
-  background: var(--btn-volt);
-  color: #fff;
-}
-.chip--tangerine {
-  border-color: transparent;
-  background: var(--tangerine);
   color: var(--ink);
 }
 .dot {
@@ -690,10 +639,6 @@ kbd,
   box-shadow: var(--shadow-hard);
   padding: clamp(20px, 3vw, 32px);
 }
-.card--flat {
-  box-shadow: none;
-  border-color: var(--line-soft);
-}
 
 /* ---------- Banners & notices ---------- */
 .banner {
@@ -718,72 +663,6 @@ kbd,
   font-size: 0.8rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-}
-.banner--info {
-  background: var(--surface);
-  color: var(--text);
-  border-color: var(--card-border);
-}
-.banner--info a {
-  color: var(--link);
-}
-.banner--error {
-  background: #ffd9e6;
-  color: var(--ink);
-}
-.banner--mint {
-  background: var(--mint);
-}
-
-/* ---------- Forms ---------- */
-.field {
-  display: grid;
-  gap: 8px;
-}
-.field > label,
-.field-label {
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-2);
-}
-.input {
-  width: 100%;
-  min-height: 52px;
-  padding: 12px 16px;
-  border: 2px solid var(--line-mid);
-  border-radius: 14px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 1.0625rem;
-  transition:
-    border-color 160ms var(--ease-out),
-    box-shadow 160ms var(--ease-out);
-}
-.input::placeholder {
-  color: var(--text-3);
-}
-.input:hover {
-  border-color: var(--text-2);
-}
-.input:focus-visible {
-  outline: none;
-  border-color: var(--volt);
-  box-shadow: 0 0 0 4px rgb(124 92 255 / 0.3);
-}
-.input[aria-invalid='true'] {
-  border-color: var(--pop-ink);
-}
-.help {
-  font-size: 0.875rem;
-  color: var(--text-2);
-}
-.field-error {
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--pop-ink);
 }
 
 /* ---------- Prose (legal, changelog) ---------- */
@@ -812,17 +691,6 @@ kbd,
 }
 .prose li::marker {
   color: var(--volt-ink);
-}
-.placeholder {
-  padding: 0.05em 0.35em;
-  border-radius: 6px;
-  background: rgb(255 210 63 / 0.45);
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 0.88em;
-  font-weight: 600;
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
 }
 
 /* ---------- Decorative waveform glyph (CSS-only, used in many places) ---------- */

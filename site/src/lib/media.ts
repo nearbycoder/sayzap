@@ -17,15 +17,23 @@ export function hasPublic(rel: string): boolean {
 
 /** Width/height from a PNG's IHDR chunk (no image library needed). */
 export function pngSize(rel: string): { width: number; height: number } | null {
+  let fd: number | null = null;
   try {
-    const fd = fs.openSync(path.join(PUBLIC_DIR, rel), 'r');
+    fd = fs.openSync(path.join(PUBLIC_DIR, rel), 'r');
     const buf = Buffer.alloc(24);
-    fs.readSync(fd, buf, 0, 24, 0);
-    fs.closeSync(fd);
-    if (buf.toString('ascii', 12, 16) !== 'IHDR') return null;
+    const bytesRead = fs.readSync(fd, buf, 0, 24, 0);
+    if (bytesRead < 24 || buf.toString('ascii', 12, 16) !== 'IHDR') return null;
     return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
   } catch {
     return null;
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        /* ignore close failure */
+      }
+    }
   }
 }
 
@@ -56,6 +64,5 @@ export function hudDemo() {
     webm: hasPublic('media/demo/hud-demo.webm') ? 'media/demo/hud-demo.webm' : null,
     mp4: hasPublic('media/demo/hud-demo.mp4') ? 'media/demo/hud-demo.mp4' : null,
     poster: hasPublic('media/demo/hud-demo-poster.png') ? 'media/demo/hud-demo-poster.png' : null,
-    posterSize: pngSize('media/demo/hud-demo-poster.png'),
   };
 }

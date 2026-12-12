@@ -11,6 +11,8 @@
 //! release engine on an Apple M5 Max by `sayzap-eval`: Whisper large-v3-turbo partials, the final
 //! transcript 181 ms after the key came up, then tidy + Qwen3.5-2B "Chat message" in 118 ms.
 
+use std::sync::LazyLock;
+
 use rune::{AppSpec, Color, Cx, El, LiveText, TextStyle, Tx, col, el, row, text};
 
 use crate::hud::{self, Hud, Phase, Waveform};
@@ -63,6 +65,7 @@ const LEVELS: &[u8] = &[
 pub struct Reel {
     hud: Hud,
     pushed: usize,
+    last_secs: Option<u64>,
     typed: bool,
     text_opacity: f32,
 }
@@ -70,7 +73,7 @@ pub struct Reel {
 fn init() -> Reel {
     let mut hud = Hud::new(Waveform::new(), LiveText::new("0:00"));
     hud.style = Some("Chat message".into());
-    Reel { hud, pushed: 0, typed: false, text_opacity: 1.0 }
+    Reel { hud, pushed: 0, last_secs: Some(0), typed: false, text_opacity: 1.0 }
 }
 
 fn noise(i: usize) -> f32 {
@@ -82,98 +85,164 @@ fn noise(i: usize) -> f32 {
 fn poll(r: &mut Reel, t: f64, tx: &mut Tx) -> bool {
     let t = t % LOOP;
     let since = t - KEY_DOWN;
-    let phase = if t < KEY_DOWN {
-        Phase::Hidden
+    enum DesiredPhase {
+        Hidden,
+        Listening,
+        Working(&'static str),
+        Done(&'static str),
+    }
+    let desired = if t < KEY_DOWN {
+        DesiredPhase::Hidden
     } else if t < KEY_UP {
-        Phase::Listening
+        DesiredPhase::Listening
     } else if t < KEY_UP + FINAL {
-        Phase::Working("Zapping…".into())
+        DesiredPhase::Working("Zapping…")
     } else if t < INSERTED {
-        Phase::Working("Polishing…".into())
+        DesiredPhase::Working("Polishing…")
     } else if t < INSERTED + DONE_FOR {
-        Phase::Done("13 words".into())
+        DesiredPhase::Done("13 words")
     } else {
-        Phase::Hidden
+        DesiredPhase::Hidden
     };
     if t < KEY_DOWN && r.pushed > 0 {
         r.hud.wave.reset();
         r.pushed = 0;
+        r.last_secs = None;
     }
-    if phase == Phase::Listening {
+    if matches!(desired, DesiredPhase::Listening) {
         let want = ((since / 0.02) as usize).min(LEVELS.len());
         while r.pushed < want {
             let l = LEVELS[r.pushed] as f32 / 255.0;
             r.hud.wave.push(l.max(noise(r.pushed)));
             r.pushed += 1;
         }
-        r.hud.elapsed.set(format!("0:{:02}", since.max(0.0) as u64));
+        let secs = since.max(0.0) as u64;
+        if r.last_secs != Some(secs) {
+            r.last_secs = Some(secs);
+            r.hud.elapsed.set(format!("0:{secs:02}"));
+        }
     }
+    let phase_changed = !match (&r.hud.phase, &desired) {
+        (Phase::Hidden, DesiredPhase::Hidden) => true,
+        (Phase::Listening, DesiredPhase::Listening) => true,
+        (Phase::Working(cur), DesiredPhase::Working(want)) => cur == want,
+        (Phase::Done(cur), DesiredPhase::Done(want)) => cur == want,
+        _ => false,
+    };
     let partial = PARTIALS.iter().rev().find(|(at, _)| since >= *at).map(|(_, p)| *p).unwrap_or("");
+    let partial_changed = r.hud.partial != partial;
     let typed = t >= INSERTED;
     let text_opacity = if t >= FADE_AT { 0.0 } else { 1.0 };
-    let changed = r.hud.phase != phase || r.hud.partial != partial || r.typed != typed || r.text_opacity != text_opacity;
-    r.hud.phase = phase;
-    r.hud.partial = partial.to_string();
+    let changed = phase_changed || partial_changed || r.typed != typed || r.text_opacity != text_opacity;
+    if phase_changed {
+        r.hud.phase = match desired {
+            DesiredPhase::Hidden => Phase::Hidden,
+            DesiredPhase::Listening => Phase::Listening,
+            DesiredPhase::Working(s) => Phase::Working(s.into()),
+            DesiredPhase::Done(s) => Phase::Done(s.into()),
+        };
+    }
+    if partial_changed {
+        r.hud.partial.clear();
+        r.hud.partial.push_str(partial);
+    }
     r.typed = typed;
     r.text_opacity = text_opacity;
     tx.wake_after(std::time::Duration::from_millis(20));
     changed
 }
 
-fn c(hex: &str) -> Color {
-    rune::color::hex(hex).unwrap_or(Color::BLACK)
+struct ReelColors {
+    ink: Color,
+    body: Color,
+    meta: Color,
+    caret: Color,
+    placeholder: Color,
+    white: Color,
+    shadow: Color,
+    titlebar: Color,
+    dot: Color,
+    composer_border: Color,
+    avatar: Color,
+    grad_a: Color,
+    grad_b: Color,
+    grad_c: Color,
 }
 
+static REEL_COLORS: LazyLock<ReelColors> = LazyLock::new(|| {
+    let h = |s: &str| rune::color::hex(s).unwrap_or(Color::BLACK);
+    ReelColors {
+        ink: h("#1D1A26"),
+        body: h("#2B2735"),
+        meta: h("#8A8496"),
+        caret: h("#6B4BF5"),
+        placeholder: h("#A09AAD"),
+        white: h("#FFFFFF"),
+        shadow: h("#2A1060").alpha(0.35),
+        titlebar: h("#F6F4FA"),
+        dot: h("#D9D4E3"),
+        composer_border: h("#B7A6FF"),
+        avatar: h("#FF8A3D"),
+        grad_a: h("#5B3BE8"),
+        grad_b: h("#A445D9"),
+        grad_c: h("#FF5C8A"),
+    }
+});
+
+const DOT_KEYS: [&str; 3] = ["d0", "d1", "d2"];
 const NAME: TextStyle = TextStyle::new(13.0, 700.0);
 const MSG: TextStyle = TextStyle::new(14.0, 400.0);
 const META: TextStyle = TextStyle::new(11.5, 500.0);
 const TITLE: TextStyle = TextStyle::new(14.0, 700.0);
 
-fn message(key: &str, initial: &str, tint: &str, name: &str, time: &str, body: &str) -> El {
+fn message(key: &str, initial: &str, tint: Color, name: &str, time: &str, body: &str) -> El {
+    let rc = &*REEL_COLORS;
     row().key(key).gap(10.0).w_full()
-        .child(el().key("avatar").size(32.0, 32.0).radius(9.0).center().fill(c(tint))
+        .child(el().key("avatar").size(32.0, 32.0).radius(9.0).center().fill(tint)
             .child(text(initial.to_string()).font(TextStyle::new(14.0, 800.0)).color(Color::WHITE)))
         .child(col().key("lines").gap(2.0).grow(1.0).min_w(0.0)
             .child(row().key("who").gap(8.0).center_y()
-                .child(text(name.to_string()).font(NAME).color(c("#1D1A26")))
-                .child(text(time.to_string()).font(META).color(c("#8A8496"))))
-            .child(text(body.to_string()).font(MSG).color(c("#2B2735"))))
+                .child(text(name.to_string()).font(NAME).color(rc.ink))
+                .child(text(time.to_string()).font(META).color(rc.meta)))
+            .child(text(body.to_string()).font(MSG).color(rc.body)))
 }
 
 fn window(r: &Reel) -> El {
-    let caret = el().key("caret").size(2.0, 18.0).radius(1.0).fill(c("#6B4BF5"))
+    let rc = &*REEL_COLORS;
+    let caret = el().key("caret").size(2.0, 18.0).radius(1.0).fill(rc.caret)
         .looping(rune::LoopSpec::opacity(1.0, 0.0, 0.0, 1.0)).a11y_hidden();
     // Both lines are always there, cross-fading, so the loop's last frame matches its first.
     let shown = if r.typed { r.text_opacity } else { 0.0 };
     let typed = row().key("typed").absolute(14.0, 0.0).h(44.0).center_y().gap(1.0).opacity(shown)
-        .child(text(RESULT).key("result").font(MSG).color(c("#1D1A26")))
+        .child(text(RESULT).key("result").font(MSG).color(rc.ink))
         .child(caret.clone());
     let placeholder = row().key("empty").absolute(14.0, 0.0).h(44.0).center_y().opacity(1.0 - shown)
         .child(caret)
-        .child(text(" Message #launch").key("placeholder").font(MSG).color(c("#A09AAD")));
-    col().key("window").w(640.0).h(282.0).radius(14.0).fill(c("#FFFFFF")).clip_rounded(14.0)
+        .child(text(" Message #launch").key("placeholder").font(MSG).color(rc.placeholder));
+    col().key("window").w(640.0).h(282.0).radius(14.0).fill(rc.white).clip_rounded(14.0)
         .border(1.0, Color::BLACK.alpha(0.06))
-        .shadow(18.0, 48.0, c("#2A1060").alpha(0.35))
-        .child(row().key("titlebar").h(42.0).px(16.0).gap(10.0).center_y().w_full().fill(c("#F6F4FA"))
-            .child(row().key("dots").gap(6.0).children((0..3).map(|i| el().key(format!("d{i}")).size(10.0, 10.0).radius(5.0).fill(c("#D9D4E3")))))
-            .child(text("# launch").key("channel").font(TITLE).color(c("#1D1A26")))
-            .child(text("Team chat").key("app").font(META).color(c("#8A8496"))))
+        .shadow(18.0, 48.0, rc.shadow)
+        .child(row().key("titlebar").h(42.0).px(16.0).gap(10.0).center_y().w_full().fill(rc.titlebar)
+            .child(row().key("dots").gap(6.0).children(DOT_KEYS.iter().map(|&k| el().key(k).size(10.0, 10.0).radius(5.0).fill(rc.dot))))
+            .child(text("# launch").key("channel").font(TITLE).color(rc.ink))
+            .child(text("Team chat").key("app").font(META).color(rc.meta)))
         .child(col().key("messages").gap(14.0).padding(18.0).grow(1.0).w_full()
-            .child(message("m1", "M", "#FF8A3D", "Maya", "10:41", "Is Tuesday still realistic for the launch?"))
-            .child(message("m2", "M", "#FF8A3D", "Maya", "10:42", "QA found two more bugs in the search bar.")))
+            .child(message("m1", "M", rc.avatar, "Maya", "10:41", "Is Tuesday still realistic for the launch?"))
+            .child(message("m2", "M", rc.avatar, "Maya", "10:42", "QA found two more bugs in the search bar.")))
         .child(el().key("composer-wrap").px(14.0).pb(14.0).w_full()
             .child(el().key("composer").h(44.0).w_full().radius(10.0)
-                .border(1.5, c("#B7A6FF"))
-                .fill(c("#FFFFFF"))
+                .border(1.5, rc.composer_border)
+                .fill(rc.white)
                 .child(placeholder)
                 .child(typed)))
 }
 
 fn view(r: &Reel, _cx: &mut Cx<Reel>) -> El {
+    let rc = &*REEL_COLORS;
     let visible = r.hud.phase != Phase::Hidden;
     col().key("stage").w_full().h_full().items_center()
-        .fill(c("#5B3BE8"))
-        .linear_gradient(2.1, [(0.0, c("#5B3BE8")), (0.55, c("#A445D9")), (1.0, c("#FF5C8A"))])
+        .fill(rc.grad_a)
+        .linear_gradient(2.1, [(0.0, rc.grad_a), (0.55, rc.grad_b), (1.0, rc.grad_c)])
         .child(el().key("top").h(28.0))
         .child(window(r))
         .child(el().key("hud-slot").size(hud::SIZE.0, hud::SIZE.1)
@@ -195,7 +264,9 @@ mod tests {
     fn timeline_is_ordered_and_fits_the_loop() {
         assert!(PARTIALS.windows(2).all(|w| w[0].0 < w[1].0));
         assert!(PARTIALS.last().unwrap().0 < KEY_UP - KEY_DOWN);
-        assert!(INSERTED + DONE_FOR < FADE_AT && FADE_AT < LOOP);
+        const {
+            assert!(INSERTED + DONE_FOR < FADE_AT && FADE_AT < LOOP);
+        }
         assert_eq!(LEVELS.len(), 290, "20 ms levels for the 5.8 s take");
         assert_eq!(RESULT.split_whitespace().count(), 13);
     }

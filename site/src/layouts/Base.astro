@@ -1,6 +1,4 @@
 ---
-import '@fontsource-variable/bricolage-grotesque/opsz.css';
-import '@fontsource-variable/jetbrains-mono/wght.css';
 import '../styles/global.css';
 import bricolageLatin from '@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-opsz-normal.woff2?url';
 import monoLatin from '@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2?url';
@@ -40,6 +38,12 @@ const canonical = new URL(Astro.url.pathname, site).href;
 const ogImageUrl = new URL(url(ogImage), site).href;
 const ld = jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : [];
 const ldJson = (o: unknown) => JSON.stringify(o).replace(/</g, '\\u003c');
+
+// Only ship the preloaded Latin subsets (avoids 7 unused subsets / 31 KB extra VeryHigh font fetch).
+const fontCss = [
+  `@font-face{font-family:'Bricolage Grotesque Variable';font-style:normal;font-display:swap;font-weight:200 800;src:url(${bricolageLatin}) format('woff2-variations');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;}`,
+  `@font-face{font-family:'JetBrains Mono Variable';font-style:normal;font-display:swap;font-weight:100 800;src:url(${monoLatin}) format('woff2-variations');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;}`,
+].join('');
 ---
 
 <!doctype html>
@@ -47,24 +51,31 @@ const ldJson = (o: unknown) => JSON.stringify(o).replace(/</g, '\\u003c');
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#FBF8F3" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0F0E14" media="(prefers-color-scheme: dark)" />
     <script is:inline>
-      // Apply saved theme before first paint (no flash). Preference lives only in this browser.
+      // Apply saved theme & chrome theme-color before first paint (no flash).
       try {
         var t = localStorage.getItem('sayzap-theme');
-        if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+        if (t === 'light' || t === 'dark') {
+          document.documentElement.setAttribute('data-theme', t);
+          var c = t === 'dark' ? '#0F0E14' : '#FBF8F3';
+          document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
+            m.content = c;
+          });
+        }
       } catch (e) {}
     </script>
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
-    <link rel="canonical" href={canonical} />
+    {!noindex && <link rel="canonical" href={canonical} />}
     {noindex && <meta name="robots" content="noindex" />}
     <meta name="referrer" content={referrer} />
-    <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#FBF8F3" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0F0E14" media="(prefers-color-scheme: dark)" />
 
     <link rel="preload" href={bricolageLatin} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={monoLatin} as="font" type="font/woff2" crossorigin />
+    <style is:inline set:html={fontCss} />
 
     <link rel="icon" href={url('favicon.ico')} sizes="32x32" />
     <link rel="icon" href={url('favicon.svg')} type="image/svg+xml" />
@@ -77,7 +88,7 @@ const ldJson = (o: unknown) => JSON.stringify(o).replace(/</g, '\\u003c');
     <meta property="og:locale" content="en_US" />
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={description} />
-    <meta property="og:url" content={canonical} />
+    {!noindex && <meta property="og:url" content={canonical} />}
     <meta property="og:image" content={ogImageUrl} />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
@@ -105,21 +116,21 @@ const ldJson = (o: unknown) => JSON.stringify(o).replace(/</g, '\\u003c');
         var els = document.querySelectorAll('[data-reveal]');
         if (!els.length) return;
         document.documentElement.classList.add('has-reveal');
+        var remaining = els.length;
         var io = new IntersectionObserver(
           function (entries) {
             entries.forEach(function (e) {
               if (e.isIntersecting) {
                 e.target.classList.add('is-in');
                 io.unobserve(e.target);
+                if (--remaining <= 0) io.disconnect();
               }
             });
           },
           { rootMargin: '0px 0px -6% 0px', threshold: 0.04 },
         );
         els.forEach(function (el) {
-          var r = el.getBoundingClientRect();
-          if (r.top < window.innerHeight * 0.95) el.classList.add('is-in');
-          else io.observe(el);
+          io.observe(el);
         });
       })();
     </script>

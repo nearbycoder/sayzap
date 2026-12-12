@@ -14,7 +14,7 @@ use rune::tok::space;
 use rune::{Color, Cx, El, col, el, icon, row, text};
 use sayzap_core::settings::Theme;
 
-use crate::state::{Page, Ui};
+use crate::state::{MicState, Page, Ui};
 use brand::*;
 
 pub fn dark(ui: &Ui, cx: &Cx<Ui>) -> bool {
@@ -58,14 +58,14 @@ fn status_line(ui: &Ui, p: &Paint) -> (String, Color) {
         return ("Listening".into(), p.pop);
     }
     if let Some((id, d)) = s.downloads.iter().find(|(_, d)| d.error.is_none()) {
-        let pct = if d.total > 0 { d.done * 100 / d.total } else { 0 };
+        let pct = (d.done * 100).checked_div(d.total).unwrap_or(0);
         let name = short_model_name(id);
         return (format!("Downloading {name} · {pct}%"), p.volt);
     }
     if let Some(e) = &s.engine.error {
         return (e.clone(), p.tangerine);
     }
-    if s.hotkey_error.is_some() || !s.accessibility {
+    if s.hotkey_error.is_some() || ui.toggle_hotkey_error.is_some() || !s.accessibility || s.mic == MicState::Denied {
         return ("Needs attention".into(), p.tangerine);
     }
     if s.engine.ready && s.engine.stt.is_some() {
@@ -79,22 +79,31 @@ fn status_line(ui: &Ui, p: &Paint) -> (String, Color) {
 
 fn short_model_name(id: &str) -> &'static str {
     match id {
-        "whisper-base" => "Whisper Base",
-        "whisper-small" => "Whisper Small",
         "whisper-turbo" => "Whisper v3 Turbo",
         "whisper-turbo-q8" => "Whisper Turbo Q8",
-        "qwen3.5-0.8b" => "Qwen3.5 0.8B",
-        "qwen3.5-2b" => "Qwen3.5 2B",
-        "qwen3.5-4b" => "Qwen3.5 4B",
         _ => sayzap_core::models::get(id).map(|m| m.name).unwrap_or("Model"),
     }
 }
 
 fn sidebar(ui: &Ui, p: &Paint) -> El {
     let (status, tint) = status_line(ui, p);
+    let model = ui
+        .snap
+        .engine
+        .stt
+        .as_deref()
+        .map(short_model_name)
+        .unwrap_or("Local engine");
+    let backend = ui.snap.engine.gpu_backend.as_deref().unwrap_or("CPU");
+    let memo_key = (p.dark, p.hair.to_bits(), ui.page, status.as_str(), model, backend);
+    rune::memo("sidebar", memo_key, || build_sidebar(p, ui.page, &status, tint, model, backend))
+}
+
+fn build_sidebar(p: &Paint, active_page: Page, status: &str, tint: Color, model: &'static str, backend: &str) -> El {
+    let b = &*BRAND;
     let mut nav = col().key("nav").role("list").label("Sections").gap(3.0).focus_group();
     for page in Page::ALL {
-        let selected = ui.page == page;
+        let selected = active_page == page;
         let ico: &'static rune::Icon = match page {
             Page::Home => &I_HOME,
             Page::History => &I_HISTORY,
@@ -132,14 +141,14 @@ fn sidebar(ui: &Ui, p: &Paint) -> El {
                         .w(3.0)
                         .h(16.0)
                         .radius(1.5)
-                        .linear_gradient(std::f32::consts::PI, &[(0.0, c("#7C5CFF")), (1.0, c("#FF4D8D"))])
+                        .linear_gradient(std::f32::consts::PI, [(0.0, b.volt_grad), (1.0, b.pop_grad)])
                         .a11y_hidden()
                 }))
                 .child(icon(ico, 16.0).color(if selected { p.volt } else { p.muted() }))
                 .child(text(page.title()).key("nav-label").font(if selected { rune::TextStyle::new(13.0, 650.0) } else { BODY }).color(if selected { p.t.text } else { p.t.text.alpha(0.86) }).a11y_hidden()),
         );
     }
-    let footer = engine_badge(ui, p);
+    let footer = engine_badge(p, model, backend);
     col()
         .key("sidebar")
         .role("navigation")
@@ -171,22 +180,14 @@ fn sidebar(ui: &Ui, p: &Paint) -> El {
                 .border(p.hair, tint.alpha(if p.dark { 0.28 } else { 0.22 }))
                 .live_region(rune::LiveRegion::Polite)
                 .child(el().key("status-dot").size(8.0, 8.0).radius(4.0).fill(tint).a11y_hidden())
-                .child(text(status).key("status-text").grow(1.0).shrink().min_w(0.0).truncate().font(rune::TextStyle::new(12.0, 550.0)).color(p.t.text).a11y_hidden()),
+                .child(text(status.to_string()).key("status-text").grow(1.0).shrink().min_w(0.0).truncate().font(rune::TextStyle::new(12.0, 550.0)).color(p.t.text).a11y_hidden()),
         )
         .child(nav)
         .child(spacer())
         .child(footer)
 }
 
-fn engine_badge(ui: &Ui, p: &Paint) -> El {
-    let model = ui
-        .snap
-        .engine
-        .stt
-        .as_deref()
-        .map(short_model_name)
-        .unwrap_or("Local engine");
-    let backend = ui.snap.engine.gpu_backend.as_deref().unwrap_or("CPU");
+fn engine_badge(p: &Paint, model: &'static str, backend: &str) -> El {
     col()
         .key("engine-badge")
         .role("button")

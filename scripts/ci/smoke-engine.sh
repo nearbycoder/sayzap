@@ -18,8 +18,13 @@ case "$(uname -s)" in
   Linux) espeak-ng -s 150 -w "$wav" "$phrase" ;;
   *) powershell.exe -NoProfile -Command "Add-Type -AssemblyName System.Speech; \$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \$s.SetOutputToWaveFile('$(cygpath -w "$wav")'); \$s.Speak('$phrase'); \$s.Dispose()" ;;
 esac
-model="$work/ggml-base-q5_1.bin"
-if [[ ! -f "$model" ]]; then curl -fsSL -o "$model" "$WHISPER_BASE_URL"; fi
+cache_dir="${SAYZAP_SMOKE_CACHE:-$work}"
+mkdir -p "$cache_dir"
+model="$cache_dir/ggml-base-q5_1.bin"
+if [[ ! -f "$model" ]]; then
+  curl -fsSL --retry 3 --retry-delay 2 -o "$model.part" "$WHISPER_BASE_URL"
+  mv "$model.part" "$model"
+fi
 # Hash from stdin: with a file argument, sha256sum escapes some paths and prefixes the hash with "\".
 sum=$( (sha256sum < "$model" 2>/dev/null || shasum -a 256 < "$model") | cut -d' ' -f1)
 [[ "$sum" == "$WHISPER_BASE_SHA256" ]] || { echo "model checksum mismatch: $sum"; exit 1; }

@@ -13,6 +13,7 @@ export class MicLevels {
   private analyser: AnalyserNode | null = null;
   private time: Float32Array<ArrayBuffer> | null = null;
   private freq: Uint8Array<ArrayBuffer> | null = null;
+  private startId = 0;
 
   get active(): boolean {
     return this.analyser !== null;
@@ -21,8 +22,10 @@ export class MicLevels {
   async start(): Promise<void> {
     if (this.active) return;
     if (!navigator.mediaDevices?.getUserMedia || !('AudioContext' in window)) throw 'unsupported' satisfies MicError;
+    const id = ++this.startId;
+    let stream: MediaStream;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
         video: false,
       });
@@ -33,23 +36,41 @@ export class MicLevels {
       if (name === 'NotReadableError' || name === 'AbortError') throw 'busy' satisfies MicError;
       throw 'failed' satisfies MicError;
     }
-    this.ctx = new AudioContext();
-    const source = this.ctx.createMediaStreamSource(this.stream);
-    this.analyser = this.ctx.createAnalyser();
-    this.analyser.fftSize = 1024;
-    this.analyser.smoothingTimeConstant = 0.55;
-    source.connect(this.analyser); // analysis only — deliberately NOT connected to ctx.destination
-    this.time = new Float32Array(this.analyser.fftSize);
-    this.freq = new Uint8Array(this.analyser.frequencyBinCount);
-    if (this.ctx.state === 'suspended') await this.ctx.resume().catch(() => {});
+    if (id !== this.startId) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    this.stream = stream;
+    try {
+      const ctx = new AudioContext();
+      this.ctx = ctx;
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      analyser.smoothingTimeConstant = 0.55;
+      source.connect(analyser); // analysis only — deliberately NOT connected to ctx.destination
+      this.analyser = analyser;
+      this.time = new Float32Array(analyser.fftSize);
+      this.freq = new Uint8Array(analyser.frequencyBinCount);
+      if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
+      if (id !== this.startId) {
+        this.stop();
+      }
+    } catch {
+      this.stop();
+      throw 'failed' satisfies MicError;
+    }
   }
 
   stop(): void {
+    this.startId++;
     this.stream?.getTracks().forEach((t) => t.stop());
     this.ctx?.close().catch(() => {});
     this.stream = null;
     this.ctx = null;
     this.analyser = null;
+    this.time = null;
+    this.freq = null;
   }
 
   /** Loudness 0..1 (RMS, perceptually stretched). */

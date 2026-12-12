@@ -31,7 +31,13 @@ const jsonLd = {
   operatingSystem: 'Windows 10, Windows 11, macOS 13 or later, Linux (x64)',
   softwareVersion: RELEASE.version,
   license: LINKS.license,
+  codeRepository: LINKS.repo,
   isAccessibleForFree: true,
+  offers: {
+    '@type': 'Offer',
+    price: '0',
+    priceCurrency: 'USD',
+  },
   downloadUrl: abs('download/'),
   releaseNotes: abs('changelog/'),
   fileSize: '25–45 MB',

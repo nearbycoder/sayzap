@@ -187,9 +187,11 @@ mod tests {
     fn round_trips_and_tolerates_missing_fields() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
-        let mut s = Settings::default();
-        s.vocabulary = vec!["Sayzap".into(), "  ".into(), "Kubernetes".into()];
-        s.language = "de".into();
+        let s = Settings {
+            vocabulary: vec!["Sayzap".into(), "  ".into(), "Kubernetes".into()],
+            language: "de".into(),
+            ..Settings::default()
+        };
         s.save(&path).unwrap();
         let back = Settings::load(&path);
         assert_eq!(back.language, "de");

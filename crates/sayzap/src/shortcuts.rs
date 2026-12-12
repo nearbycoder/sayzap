@@ -8,6 +8,7 @@ use sayzap_platform::HotkeySpec;
 use crate::state::{Cmd, Ui};
 
 pub fn register_toggle(ui: &mut Ui) {
+    ui.toggle_hotkey_error = None;
     let Some(app) = ui.app.clone() else { return };
     if let Some(id) = ui.toggle_shortcut.take() {
         let _ = app.unregister_shortcut(id);
@@ -20,6 +21,10 @@ pub fn register_toggle(ui: &mut Ui) {
         Some(a) => a,
         None => {
             log::warn!("toggle shortcut {spec:?} isn't a chord");
+            ui.toggle_hotkey_error = Some(format!(
+                "Couldn't use {} as the start/stop shortcut — pick a key combination in Settings.",
+                super::ui::home::hotkey_label(spec)
+            ));
             return;
         }
     };
@@ -27,6 +32,10 @@ pub fn register_toggle(ui: &mut Ui) {
         Ok(s) => s,
         Err(e) => {
             log::warn!("toggle shortcut {accel:?}: {e:?}");
+            ui.toggle_hotkey_error = Some(format!(
+                "Couldn't use {} as the start/stop shortcut. Pick another in Settings.",
+                super::ui::home::hotkey_label(spec)
+            ));
             return;
         }
     };
@@ -36,8 +45,11 @@ pub fn register_toggle(ui: &mut Ui) {
         Ok(id) => ui.toggle_shortcut = Some(id),
         Err(e) => {
             log::warn!("couldn't register {accel}: {e:?}");
-            let owner = app.shortcut_owner(&shortcut).map(|o| format!(" (used by {o:?})")).unwrap_or_default();
-            ui.snap.hotkey_error = Some(format!("Couldn't use {} as the start/stop shortcut{owner}. Pick another in Settings.", super::ui::home::hotkey_label(spec)));
+            let owner = app.shortcut_owner(&shortcut).map(|o| format!(" (used by {o})")).unwrap_or_default();
+            ui.toggle_hotkey_error = Some(format!(
+                "Couldn't use {} as the start/stop shortcut{owner}. Pick another in Settings.",
+                super::ui::home::hotkey_label(spec)
+            ));
         }
     }
 }

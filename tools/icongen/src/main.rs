@@ -2,7 +2,7 @@
 //! supersampling, so icons are reproducible without any SVG tooling.
 //!
 //! `cargo run -p sayzap-icongen -- <out-dir>` writes:
-//! - `icon-{16,32,64,128,256,512,1024}.png` — full-colour app icon (macOS squircle grid)
+//! - `icon-{16,24,32,48,64,128,256,512,1024}.png` — full-colour app icon (macOS squircle grid)
 //! - `tray-template-{22,44}.png` — black glyph for the macOS menu bar (template image)
 //! - `tray-color-{32,64}.png` — colour glyph tile for Windows/Linux trays
 //! - `sayzap.ico` — PNG-compressed ICO with 16–256 px entries
@@ -11,25 +11,47 @@ use std::path::Path;
 
 type Rgba = [f32; 4];
 
-fn hex(h: &str) -> Rgba {
-    let v = u32::from_str_radix(h.trim_start_matches('#'), 16).unwrap();
-    [((v >> 16) & 255) as f32 / 255.0, ((v >> 8) & 255) as f32 / 255.0, (v & 255) as f32 / 255.0, 1.0]
+const fn rgb(hex: u32) -> Rgba {
+    [
+        ((hex >> 16) & 255) as f32 / 255.0,
+        ((hex >> 8) & 255) as f32 / 255.0,
+        (hex & 255) as f32 / 255.0,
+        1.0,
+    ]
 }
 
+const TRANSPARENT: Rgba = [0.0; 4];
+const WHITE: Rgba = [1.0, 1.0, 1.0, 1.0];
+const BLACK: Rgba = [0.0, 0.0, 0.0, 1.0];
+const ZAP: Rgba = rgb(0xFFD23F);
+const VOLT: Rgba = rgb(0x7C5CFF);
+const ORCHID: Rgba = rgb(0xC14BE6);
+const POP: Rgba = rgb(0xFF4D8D);
+
+#[inline]
 fn lerp(a: Rgba, b: Rgba, t: f32) -> Rgba {
-    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t]
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+        a[3] + (b[3] - a[3]) * t,
+    ]
 }
 
 /// Inside a rounded rect (x, y, w, h, r) in 1024-unit space.
+#[inline]
 fn in_rrect(px: f32, py: f32, x: f32, y: f32, w: f32, h: f32, r: f32) -> bool {
     if px < x || py < y || px > x + w || py > y + h {
         return false;
     }
     let cx = px.clamp(x + r, x + w - r);
     let cy = py.clamp(y + r, y + h - r);
-    (px - cx).powi(2) + (py - cy).powi(2) <= r * r
+    let dx = px - cx;
+    let dy = py - cy;
+    dx * dx + dy * dy <= r * r
 }
 
+#[inline]
 fn in_poly(px: f32, py: f32, pts: &[(f32, f32)]) -> bool {
     let mut inside = false;
     let mut j = pts.len() - 1;
@@ -44,22 +66,61 @@ fn in_poly(px: f32, py: f32, pts: &[(f32, f32)]) -> bool {
     inside
 }
 
-/// Distance from a point to the polygon's edges (for the bolt's rounded stroke).
-fn dist_to_poly(px: f32, py: f32, pts: &[(f32, f32)]) -> f32 {
-    let mut d = f32::MAX;
+/// Squared distance from a point to the polygon's edges (avoids per-edge `sqrt()`).
+#[inline]
+fn dist_sq_to_poly(px: f32, py: f32, pts: &[(f32, f32)]) -> f32 {
+    let mut d2 = f32::MAX;
     for i in 0..pts.len() {
         let (ax, ay) = pts[i];
         let (bx, by) = pts[(i + 1) % pts.len()];
         let (dx, dy) = (bx - ax, by - ay);
         let t = (((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
         let (qx, qy) = (ax + t * dx, ay + t * dy);
-        d = d.min(((px - qx).powi(2) + (py - qy).powi(2)).sqrt());
+        let ex = px - qx;
+        let ey = py - qy;
+        d2 = d2.min(ex * ex + ey * ey);
     }
-    d
+    d2
 }
 
-const BOLT: [(f32, f32); 6] = [(571.0, 250.0), (433.0, 538.0), (506.0, 538.0), (455.0, 774.0), (595.0, 474.0), (520.0, 474.0)];
-const BARS: [(f32, f32, f32, f32); 4] = [(236.0, 436.0, 64.0, 152.0), (340.0, 352.0, 64.0, 320.0), (620.0, 352.0, 64.0, 320.0), (724.0, 436.0, 64.0, 152.0)];
+const BOLT: [(f32, f32); 6] = [
+    (571.0, 250.0),
+    (433.0, 538.0),
+    (506.0, 538.0),
+    (455.0, 774.0),
+    (595.0, 474.0),
+    (520.0, 474.0),
+];
+const BOLT_STROKE: f32 = 11.0;
+const BOLT_STROKE_SQ: f32 = BOLT_STROKE * BOLT_STROKE;
+// Axis-aligned bounding box of BOLT expanded by BOLT_STROKE (rejects ~85% of pixels immediately).
+const BOLT_MIN_X: f32 = 433.0 - BOLT_STROKE;
+const BOLT_MAX_X: f32 = 595.0 + BOLT_STROKE;
+const BOLT_MIN_Y: f32 = 250.0 - BOLT_STROKE;
+const BOLT_MAX_Y: f32 = 774.0 + BOLT_STROKE;
+
+const BARS: [(f32, f32, f32, f32); 4] = [
+    (236.0, 436.0, 64.0, 152.0),
+    (340.0, 352.0, 64.0, 320.0),
+    (620.0, 352.0, 64.0, 320.0),
+    (724.0, 436.0, 64.0, 152.0),
+];
+
+#[inline]
+fn in_bolt(x: f32, y: f32) -> bool {
+    if !(BOLT_MIN_X..=BOLT_MAX_X).contains(&x) || !(BOLT_MIN_Y..=BOLT_MAX_Y).contains(&y) {
+        return false;
+    }
+    in_poly(x, y, &BOLT) || dist_sq_to_poly(x, y, &BOLT) <= BOLT_STROKE_SQ
+}
+
+#[inline]
+fn in_bars(x: f32, y: f32) -> bool {
+    if !(236.0..=788.0).contains(&x) || !(352.0..=672.0).contains(&y) {
+        return false;
+    }
+    BARS.iter().any(|&(bx, by, bw, bh)| in_rrect(x, y, bx, by, bw, bh, 32.0))
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -69,60 +130,71 @@ enum Kind {
 }
 
 /// Colour at a point in 1024-unit space, for each kind of icon.
+#[inline]
 fn shade(kind: Kind, x: f32, y: f32) -> Rgba {
-    let bolt = in_poly(x, y, &BOLT) || dist_to_poly(x, y, &BOLT) <= 11.0;
-    let bar = BARS.iter().any(|&(bx, by, bw, bh)| in_rrect(x, y, bx, by, bw, bh, 32.0));
     match kind {
         Kind::App => {
             if !in_rrect(x, y, 100.0, 100.0, 824.0, 824.0, 186.0) {
-                return [0.0; 4];
+                return TRANSPARENT;
             }
-            if bolt {
-                return hex("#FFD23F");
+            if in_bolt(x, y) {
+                return ZAP;
             }
-            if bar {
-                return [1.0, 1.0, 1.0, 1.0];
+            if in_bars(x, y) {
+                return WHITE;
             }
             // Diagonal Volt → Pink → Pop gradient plus a soft top glow.
             let t = (((x - 100.0) * 0.84 + (y - 100.0) * 0.94) / (824.0 * 1.78)).clamp(0.0, 1.0);
-            let base = if t < 0.58 { lerp(hex("#7C5CFF"), hex("#C14BE6"), t / 0.58) } else { lerp(hex("#C14BE6"), hex("#FF4D8D"), (t - 0.58) / 0.42) };
-            let g = (1.0 - (((x - 512.0).powi(2) + (y - 430.0).powi(2)).sqrt() / 494.0)).clamp(0.0, 1.0) * 0.22;
-            lerp(base, [1.0, 1.0, 1.0, 1.0], g)
+            let base = if t < 0.58 {
+                lerp(VOLT, ORCHID, t / 0.58)
+            } else {
+                lerp(ORCHID, POP, (t - 0.58) / 0.42)
+            };
+            let dx = x - 512.0;
+            let dy = y - 430.0;
+            let g = (1.0 - (dx * dx + dy * dy).sqrt() / 494.0).clamp(0.0, 1.0) * 0.22;
+            lerp(base, WHITE, g)
         }
         Kind::Template => {
             // The glyph alone, scaled up to fill the menu-bar slot.
-            if bolt || bar { [0.0, 0.0, 0.0, 1.0] } else { [0.0; 4] }
+            if in_bolt(x, y) || in_bars(x, y) { BLACK } else { TRANSPARENT }
         }
         Kind::TrayColor => {
             if !in_rrect(x, y, 40.0, 40.0, 944.0, 944.0, 210.0) {
-                return [0.0; 4];
+                return TRANSPARENT;
             }
-            if bolt {
-                return hex("#FFD23F");
+            if in_bolt(x, y) {
+                return ZAP;
             }
-            if bar {
-                return [1.0, 1.0, 1.0, 1.0];
+            if in_bars(x, y) {
+                return WHITE;
             }
-            lerp(hex("#7C5CFF"), hex("#FF4D8D"), ((x + y) / 2048.0).clamp(0.0, 1.0))
+            lerp(VOLT, POP, ((x + y) / 2048.0).clamp(0.0, 1.0))
         }
     }
 }
 
-fn render(kind: Kind, size: u32) -> Vec<u8> {
-    let ss = 8u32;
+fn render_rows(kind: Kind, size: u32, y_start: u32, buf: &mut [u8]) {
+    const SS: u32 = 8;
+    const INV_N: f32 = 1.0 / (SS * SS) as f32;
     // Template icons crop to the glyph's bounding box (236..788 horizontally) for legibility.
     let (ox, oy, span) = match kind {
         Kind::Template => (200.0, 232.0, 624.0),
         _ => (0.0, 0.0, 1024.0),
     };
-    let mut out = vec![0u8; (size * size * 4) as usize];
-    for py in 0..size {
+    let step = span / size as f32;
+    let sub_step = step / SS as f32;
+    let row_bytes = (size * 4) as usize;
+    for (row_idx, row) in buf.chunks_exact_mut(row_bytes).enumerate() {
+        let py = y_start + row_idx as u32;
+        let base_y = oy + py as f32 * step + 0.5 * sub_step;
         for px in 0..size {
+            let base_x = ox + px as f32 * step + 0.5 * sub_step;
             let mut acc = [0.0f32; 4];
-            for sy in 0..ss {
-                for sx in 0..ss {
-                    let x = ox + (px as f32 + (sx as f32 + 0.5) / ss as f32) / size as f32 * span;
-                    let y = oy + (py as f32 + (sy as f32 + 0.5) / ss as f32) / size as f32 * span;
+            for sy in 0..SS {
+                let y = base_y + sy as f32 * sub_step;
+                for sx in 0..SS {
+                    let x = base_x + sx as f32 * sub_step;
                     let c = shade(kind, x, y);
                     // premultiply
                     acc[0] += c[0] * c[3];
@@ -131,17 +203,35 @@ fn render(kind: Kind, size: u32) -> Vec<u8> {
                     acc[3] += c[3];
                 }
             }
-            let n = (ss * ss) as f32;
-            let a = acc[3] / n;
-            let i = ((py * size + px) * 4) as usize;
+            let a = acc[3] * INV_N;
+            let i = (px * 4) as usize;
             if a > 0.0 {
+                let inv_a = INV_N / a;
                 for k in 0..3 {
-                    out[i + k] = ((acc[k] / n / a).clamp(0.0, 1.0) * 255.0).round() as u8;
+                    row[i + k] = ((acc[k] * inv_a).clamp(0.0, 1.0) * 255.0).round() as u8;
                 }
             }
-            out[i + 3] = (a * 255.0).round() as u8;
+            row[i + 3] = (a * 255.0).round() as u8;
         }
     }
+}
+
+fn render(kind: Kind, size: u32) -> Vec<u8> {
+    let row_bytes = (size * 4) as usize;
+    let mut out = vec![0u8; row_bytes * size as usize];
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    if size < 128 || threads <= 1 {
+        render_rows(kind, size, 0, &mut out);
+        return out;
+    }
+    let rows_per_chunk = (size as usize).div_ceil(threads).max(1);
+    let chunk_bytes = rows_per_chunk * row_bytes;
+    std::thread::scope(|scope| {
+        for (idx, chunk) in out.chunks_mut(chunk_bytes).enumerate() {
+            let y_start = (idx * rows_per_chunk) as u32;
+            scope.spawn(move || render_rows(kind, size, y_start, chunk));
+        }
+    });
     out
 }
 
@@ -151,6 +241,7 @@ fn write_png(path: &Path, size: u32, rgba: &[u8]) -> Vec<u8> {
         let mut enc = png::Encoder::new(&mut bytes, size, size);
         enc.set_color(png::ColorType::Rgba);
         enc.set_depth(png::BitDepth::Eight);
+        enc.set_compression(png::Compression::High);
         let mut w = enc.write_header().unwrap();
         w.write_image_data(rgba).unwrap();
     }

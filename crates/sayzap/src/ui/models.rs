@@ -36,6 +36,36 @@ pub const LANGS: &[(&str, &str)] = &[
     ("th", "Thai"),
 ];
 
+const LANG_LABELS: [&str; 27] = [
+    "Detect automatically",
+    "English",
+    "Spanish",
+    "French",
+    "German",
+    "Italian",
+    "Portuguese",
+    "Dutch",
+    "Polish",
+    "Swedish",
+    "Danish",
+    "Norwegian",
+    "Finnish",
+    "Czech",
+    "Ukrainian",
+    "Russian",
+    "Turkish",
+    "Greek",
+    "Hebrew",
+    "Arabic",
+    "Hindi",
+    "Japanese",
+    "Korean",
+    "Chinese",
+    "Vietnamese",
+    "Indonesian",
+    "Thai",
+];
+
 fn model_row(ui: &Ui, p: &Paint, m: &'static ModelSpec) -> El {
     let installed = ui.snap.is_installed(m.id);
     let selected = match m.kind {
@@ -44,6 +74,7 @@ fn model_row(ui: &Ui, p: &Paint, m: &'static ModelSpec) -> El {
         Kind::Vad => true,
     };
     let loaded = ui.snap.engine.stt.as_deref() == Some(m.id) || ui.snap.engine.llm.as_deref() == Some(m.id);
+    let loading = ui.snap.engine.loading.iter().any(|l| l == m.id);
     let recommended = ui.snap.recommendation.as_ref().is_some_and(|r| r.stt == m.id || r.llm == Some(m.id));
     let download = ui.snap.downloads.get(m.id);
     let id = m.id;
@@ -56,22 +87,38 @@ fn model_row(ui: &Ui, p: &Paint, m: &'static ModelSpec) -> El {
         } else {
             rune_kit::Button::new("Cancel")
                 .variant(rune_kit::ButtonVariant::Ghost)
-                .on_press_tx(move |ui: &mut Ui, _| ui.send(Cmd::CancelDownload(id.into())))
+                .on_press(move |ui: &mut Ui| ui.send(Cmd::CancelDownload(id.into())))
                 .build(&p.k)
                 .key("dl-cancel")
         }
     } else if !installed {
         button(p, "download", &format!("Download · {}", mb(m.size)), recommended, move |ui: &mut Ui, _| {
             ui.send(Cmd::Download(id.into()));
-            ui.change(|s| match kind {
-                Kind::Stt => s.stt_model = id.into(),
-                Kind::Llm => s.llm_model = id.into(),
-                Kind::Vad => {}
-            });
+            // Only auto-select the newly downloaded model if the current choice isn't installed yet;
+            // otherwise keep the user's working model active until they click "Use".
+            let should_select = match kind {
+                Kind::Stt => ui.settings.stt_model.is_empty() || !ui.snap.is_installed(&ui.settings.stt_model),
+                Kind::Llm => ui.settings.llm_model.is_empty() || !ui.snap.is_installed(&ui.settings.llm_model),
+                Kind::Vad => false,
+            };
+            if should_select {
+                ui.change(|s| match kind {
+                    Kind::Stt => s.stt_model = id.into(),
+                    Kind::Llm => s.llm_model = id.into(),
+                    Kind::Vad => {}
+                });
+            }
         })
     } else if selected {
+        let status_chip = if loaded {
+            chip(p, "in-use-chip", "In use", p.mint)
+        } else if loading {
+            chip(p, "in-use-chip", "Loading…", p.volt)
+        } else {
+            chip(p, "in-use-chip", "Selected", p.mint)
+        };
         row().key("in-use").gap(8.0).center_y()
-            .child(chip(p, "in-use-chip", if loaded { "In use" } else { "Selected" }, p.mint))
+            .child(status_chip)
             .children((m.kind != Kind::Vad).then(|| {
                 rune_kit::IconButton::new(&I_TRASH)
                     .label(format!("Delete {}", m.name))
@@ -131,8 +178,8 @@ fn model_row(ui: &Ui, p: &Paint, m: &'static ModelSpec) -> El {
                         .child(text(m.blurb).key("model-blurb").w_full().wrap().font(SMALL).color(p.muted()))
                         .child(
                             row().key("model-meta").gap(14.0).center_y().flex_wrap()
-                                .child(row().key("speed").gap(6.0).center_y().child(text("Speed").key("speed-l").font(SMALL).color(p.muted())).child(dots(p, "speed-dots", m.speed, p.mint)))
-                                .child(row().key("acc").gap(6.0).center_y().child(text("Accuracy").key("acc-l").font(SMALL).color(p.muted())).child(dots(p, "acc-dots", m.accuracy, p.volt)))
+                                .child(row().key("speed").gap(6.0).center_y().child(text("Speed").key("speed-l").font(SMALL).color(p.muted())).child(dots(p, "speed-dots", "Speed", m.speed, p.mint)))
+                                .child(row().key("acc").gap(6.0).center_y().child(text("Accuracy").key("acc-l").font(SMALL).color(p.muted())).child(dots(p, "acc-dots", "Accuracy", m.accuracy, p.volt)))
                                 .child(
                                     el().key("model-license-pill").h(18.0).px(6.0).center().radius(5.0).fill(p.surface_inset)
                                         .child(text(m.license).key("model-license").font(MICRO_MONO).color(p.muted())),
@@ -155,11 +202,10 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
     let stt_rows: Vec<El> = models::of_kind(Kind::Stt).map(|m| model_row(ui, p, m)).collect();
     let llm_rows: Vec<El> = models::of_kind(Kind::Llm).map(|m| model_row(ui, p, m)).collect();
 
-    let labels: Vec<&str> = LANGS.iter().map(|(_, n)| *n).collect();
-    let current = LANGS.iter().find(|(c, _)| *c == ui.settings.language).map(|(_, n)| *n).unwrap_or("Detect automatically");
-    let lang_select = rune_kit::Select::new("language", &labels)
+    let current_known = LANGS.iter().find(|(c, _)| *c == ui.settings.language).map(|(_, n)| *n);
+    let mut lang_builder = rune_kit::Select::new("language", &LANG_LABELS)
         .label("Language")
-        .current(Some(current))
+        .current(current_known)
         .width(210.0)
         .open(ui.popup_is("language"))
         .on_toggle(|ui: &mut Ui| ui.toggle_popup("language"))
@@ -168,8 +214,11 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
             let code = LANGS.iter().find(|(_, n)| *n == v).map(|(c, _)| *c).unwrap_or("auto").to_string();
             ui.popup = None;
             ui.change(|s| s.language = code);
-        })
-        .build(&p.k, overlays);
+        });
+    if current_known.is_none() && !ui.settings.language.is_empty() {
+        lang_builder = lang_builder.current_label(Some(ui.settings.language.as_str()));
+    }
+    let lang_select = lang_builder.build(&p.k, overlays);
     let accuracy = rune_kit::SegmentedControl::new(&["Fastest", "Most accurate"], Some(if ui.settings.accuracy == sayzap_proto::Accuracy::Best { 1 } else { 0 }))
         .label("Decoding")
         .on_pick(|ui: &mut Ui, i, _| ui.change(|s| s.accuracy = if i == 1 { sayzap_proto::Accuracy::Best } else { sayzap_proto::Accuracy::Fast }))
@@ -184,6 +233,7 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
         (Some(b), Some(n)) => format!("{n} · {b}"),
         (Some(b), None) => b.clone(),
         _ if s.engine.ready => "CPU only (no supported GPU found)".into(),
+        _ if s.engine.error.is_some() => s.engine.error.clone().unwrap_or_default(),
         _ => "Checking…".into(),
     };
     let machine = s.machine.as_ref().map(|m| format!("{:.0} GB memory · {} CPU threads", m.ram_mb as f64 / 1024.0, m.cpu_threads)).unwrap_or_default();
@@ -192,9 +242,16 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
         .hide_label()
         .on_toggle(|ui: &mut Ui| ui.change(|s| s.gpu = if s.gpu == sayzap_core::settings::GpuMode::Auto { sayzap_core::settings::GpuMode::Off } else { sayzap_core::settings::GpuMode::Auto }))
         .build(&p.k);
+    let bench_busy = s.bench.as_deref() == Some("Running…") || !s.engine.ready;
+    let bench_btn = rune_kit::Button::new(if s.bench.as_deref() == Some("Running…") { "Running…" } else { "Run" })
+        .variant(rune_kit::ButtonVariant::Neutral)
+        .disabled(bench_busy)
+        .on_press(|ui: &mut Ui| ui.send(Cmd::Bench))
+        .build(&p.k)
+        .key("bench");
     let hardware = section(p, "hardware", "Hardware", vec![
         row_item(p, "gpu-row", "Acceleration", Some(&gpu_text), gpu_switch),
-        row_item(p, "bench-row", "Speed test", Some(s.bench.as_deref().unwrap_or(&machine)), button(p, "bench", "Run", false, |ui: &mut Ui, _| ui.send(Cmd::Bench))),
+        row_item(p, "bench-row", "Speed test", Some(s.bench.as_deref().unwrap_or(&machine)), bench_btn),
     ]);
 
     let body = col().key("models").w_full().gap(18.0)

@@ -24,10 +24,9 @@ ed25519-dalek.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 semver = "1"
 regex = "1"
-ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"], optional = true }
-base64 = "0.22"
-rand_core.workspace = true
+ureq = { workspace = true, optional = true }
+base64.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
-ed25519-dalek = { workspace = true, features = ["rand_core"] }
+ed25519-dalek.workspace = true

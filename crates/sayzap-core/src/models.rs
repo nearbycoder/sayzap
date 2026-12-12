@@ -1,9 +1,9 @@
 //! The on-device model catalog, machine-based recommendations and a resumable, checksum-verified
 //! downloader. Every URL is pinned to a repository revision and every file to its SHA-256.
 
-use std::io::Read;
+use std::io::{BufWriter, Read, Write};
 #[cfg(feature = "net")]
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 #[cfg(feature = "net")]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -274,16 +274,40 @@ pub enum DownloadError {
 }
 
 /// Copies a file that's already on disk (e.g. bundled with the app) into the models folder,
-/// verifying its checksum first.
+/// hashing and staging to a `.part` file in a single pass before atomically renaming into place.
 pub fn install_from_file(spec: &ModelSpec, src: &Path, dir: &Path) -> Result<PathBuf, DownloadError> {
     std::fs::create_dir_all(dir)?;
-    let digest = sha256_file(src)?;
-    if digest != spec.sha256 {
+    let dest = dir.join(spec.file);
+    let tmp = dir.join(format!("{}.part", spec.file));
+    let mut reader = std::fs::File::open(src)?;
+    let mut hasher = Sha256::new();
+    let mut copied = 0u64;
+    let copy_res = (|| -> std::io::Result<()> {
+        let mut writer = BufWriter::with_capacity(256 * 1024, std::fs::File::create(&tmp)?);
+        let mut buf = vec![0u8; 256 * 1024];
+        loop {
+            let n = reader.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+            writer.write_all(&buf[..n])?;
+            copied += n as u64;
+        }
+        let file = writer.into_inner().map_err(std::io::IntoInnerError::into_error)?;
+        file.sync_all()
+    })();
+    if let Err(e) = copy_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(DownloadError::Io(e));
+    }
+    let digest = hex::encode(hasher.finalize());
+    if copied != spec.size || digest != spec.sha256 {
+        let _ = std::fs::remove_file(&tmp);
         return Err(DownloadError::Checksum);
     }
-    let dest = dir.join(spec.file);
-    std::fs::copy(src, &dest)?;
-    std::fs::write(marker(dir, spec), spec.sha256)?;
+    std::fs::rename(&tmp, &dest)?;
+    crate::write_atomic(&marker(dir, spec), spec.sha256.as_bytes())?;
     Ok(dest)
 }
 
@@ -308,13 +332,6 @@ pub fn download(spec: &ModelSpec, dir: &Path, cancel: &AtomicBool, mut progress:
     std::fs::create_dir_all(dir)?;
     let dest = dir.join(spec.file);
     let part = dir.join(format!("{}.part", spec.file));
-    if let Some(free) = free_space_mb(dir) {
-        let need = spec.size / (1024 * 1024) + 64;
-        if free < need {
-            return Err(DownloadError::Disk { need_mb: need, free_mb: free });
-        }
-    }
-
     let mut hasher = Sha256::new();
     let mut have = 0u64;
     if let Ok(meta) = std::fs::metadata(&part) {
@@ -323,6 +340,9 @@ pub fn download(spec: &ModelSpec, dir: &Path, cancel: &AtomicBool, mut progress:
             let mut f = std::fs::File::open(&part)?;
             let mut buf = vec![0u8; 1 << 20];
             loop {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(DownloadError::Cancelled);
+                }
                 let n = f.read(&mut buf)?;
                 if n == 0 {
                     break;
@@ -334,12 +354,21 @@ pub fn download(spec: &ModelSpec, dir: &Path, cancel: &AtomicBool, mut progress:
             std::fs::remove_file(&part)?;
         }
     }
+    if let Some(free) = free_space_mb(dir) {
+        let remaining = spec.size.saturating_sub(have);
+        let need = remaining / (1024 * 1024) + 64;
+        if free < need {
+            return Err(DownloadError::Disk { need_mb: need, free_mb: free });
+        }
+    }
     progress(have, spec.size);
 
     if have < spec.size {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .user_agent(concat!("Sayzap/", env!("CARGO_PKG_VERSION"), " (model downloader)"))
             .timeout_connect(Some(std::time::Duration::from_secs(20)))
+            .timeout_recv_response(Some(std::time::Duration::from_secs(30)))
+            .timeout_per_read(Some(std::time::Duration::from_secs(15)))
             .build()
             .into();
         let mut req = agent.get(spec.url);
@@ -361,18 +390,20 @@ pub fn download(spec: &ModelSpec, dir: &Path, cancel: &AtomicBool, mut progress:
         } else if status != 200 && status != 206 {
             return Err(DownloadError::Http(status));
         }
+        let mut writer = BufWriter::with_capacity(256 * 1024, file);
         let mut body = resp.into_body().into_reader();
         let mut buf = vec![0u8; 1 << 16];
         let mut since_report = 0usize;
         loop {
             if cancel.load(Ordering::Relaxed) {
+                let _ = writer.flush();
                 return Err(DownloadError::Cancelled);
             }
             let n = body.read(&mut buf).map_err(|e| DownloadError::Network(e.to_string()))?;
             if n == 0 {
                 break;
             }
-            file.write_all(&buf[..n])?;
+            writer.write_all(&buf[..n])?;
             hasher.update(&buf[..n]);
             have += n as u64;
             since_report += n;
@@ -381,6 +412,7 @@ pub fn download(spec: &ModelSpec, dir: &Path, cancel: &AtomicBool, mut progress:
                 progress(have, spec.size);
             }
         }
+        let file = writer.into_inner().map_err(std::io::IntoInnerError::into_error)?;
         file.sync_all()?;
     }
     progress(have, spec.size);
@@ -390,7 +422,7 @@ pub fn download(spec: &ModelSpec, dir: &Path, cancel: &AtomicBool, mut progress:
         return Err(DownloadError::Checksum);
     }
     std::fs::rename(&part, &dest)?;
-    std::fs::write(marker(dir, spec), spec.sha256)?;
+    crate::write_atomic(&marker(dir, spec), spec.sha256.as_bytes())?;
     Ok(dest)
 }
 
@@ -398,10 +430,16 @@ pub fn download(spec: &ModelSpec, dir: &Path, cancel: &AtomicBool, mut progress:
 pub fn free_space_mb(dir: &Path) -> Option<u64> {
     #[cfg(unix)]
     {
-        let out = std::process::Command::new("df").arg("-k").arg(dir).output().ok()?;
+        // `-Pk` forces single-line POSIX 1024-byte blocks so long device names never wrap lines.
+        let out = std::process::Command::new("df").args(["-Pk"]).arg(dir).output().ok()?;
         let text = String::from_utf8_lossy(&out.stdout);
         let line = text.lines().nth(1)?;
-        let avail_kb: u64 = line.split_whitespace().nth(3)?.parse().ok()?;
+        // Parse from the right (`... <blocks> <used> <avail> <cap%> <mount>`) so filesystem names
+        // with spaces cannot shift the Available column.
+        let mut cols = line.split_whitespace();
+        let _fs = cols.next()?;
+        let nums: Vec<&str> = cols.collect();
+        let avail_kb: u64 = nums.iter().position(|c| c.ends_with('%')).and_then(|pct| pct.checked_sub(1)).and_then(|i| nums.get(i))?.parse().ok()?;
         Some(avail_kb / 1024)
     }
     #[cfg(not(unix))]

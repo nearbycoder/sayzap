@@ -67,7 +67,7 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
         .clip_rounded(18.0)
         .fill(p.t.card)
         .border(if s.dictating { 1.5 } else { p.hair }, if s.dictating { p.pop.alpha(0.65) } else { p.t.card_border })
-        .shadow(4.0, 18.0, if p.dark { Color::BLACK.alpha(0.35) } else { c("#6B4BF5").alpha(0.08) })
+        .shadow(4.0, 18.0, if p.dark { Color::BLACK.alpha(0.35) } else { BRAND.light_volt.alpha(0.08) })
         .child(spectrum_bar("hero-spectrum", 3.5))
         .child(hero_inner);
 
@@ -83,6 +83,9 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
     if let Some(e) = &s.hotkey_error {
         notes.push(note(p, "hotkey-note", e, p.tangerine));
     }
+    if let Some(e) = &ui.toggle_hotkey_error {
+        notes.push(note(p, "toggle-hotkey-note", e, p.tangerine));
+    }
     let stt_ready = s.engine.stt.is_some();
     if !stt_ready && s.downloads.is_empty() && s.engine.loading.is_empty() && !ui.settings.stt_model.is_empty() && !s.is_installed(&ui.settings.stt_model) {
         notes.push(note_with(p, "model-note", "The speech model isn't downloaded yet.", p.volt,
@@ -90,14 +93,27 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
     }
     for (id, d) in &s.downloads {
         let name = sayzap_core::models::get(id).map(|m| m.name).unwrap_or("Model");
-        let frac = if d.total > 0 { d.done as f32 / d.total as f32 } else { 0.0 };
-        notes.push(
-            col().key(format!("dl-{id}")).w_full().gap(8.0).padding(14.0).radius(14.0).fill(p.t.card).border(p.hair, p.t.card_border)
-                .child(row().key("dl-head").justify_between().center_y()
-                    .child(text(format!("Downloading {name}")).key("dl-name").font(LABEL).color(p.t.text))
-                    .child(text(format!("{} of {}", mb(d.done), mb(d.total))).key("dl-size").font(MONO).color(p.muted())))
-                .child(bar(p, "dl-bar", frac, p.volt)),
-        );
+        if let Some(err) = &d.error {
+            let retry_id = id.clone();
+            notes.push(note_with(
+                p,
+                &format!("dl-err-{id}"),
+                &format!("Couldn't download {name}: {err}"),
+                p.tangerine,
+                Some(button(p, &format!("dl-retry-{id}"), "Retry", false, move |ui: &mut Ui, _| {
+                    ui.send(Cmd::Download(retry_id.clone()))
+                })),
+            ));
+        } else {
+            let frac = if d.total > 0 { d.done as f32 / d.total as f32 } else { 0.0 };
+            notes.push(
+                col().key(format!("dl-{id}")).w_full().gap(8.0).padding(14.0).radius(14.0).fill(p.t.card).border(p.hair, p.t.card_border)
+                    .child(row().key("dl-head").justify_between().center_y()
+                        .child(text(format!("Downloading {name}")).key("dl-name").font(LABEL).color(p.t.text))
+                        .child(text(format!("{} of {}", mb(d.done), mb(d.total))).key("dl-size").font(MONO).color(p.muted())))
+                    .child(bar(p, "dl-bar", frac, p.volt)),
+            );
+        }
     }
 
     let stats = stats_row(p, &s.stats);
@@ -118,9 +134,11 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
             .child(text(l.text.clone()).key("last-text").wrap().max_lines(4).font(BODY).color(p.t.text))
             .child(
                 row().key("last-actions").gap(10.0).center_y()
-                    .child(button(p, "last-copy", "Copy", false, {
-                        let t = l.text.clone();
-                        move |ui: &mut Ui, _| ui.send(Cmd::Copy(t.clone()))
+                    .child(button(p, "last-copy", "Copy", false, |ui: &mut Ui, _| {
+                        if let Some(last) = &ui.snap.last {
+                            let t = last.text.clone();
+                            ui.send(Cmd::Copy(t));
+                        }
                     }))
                     .children((!l.inserted).then(|| text("Left on the clipboard — paste with ⌘V / Ctrl+V").key("last-clip").font(SMALL).color(p.tangerine))),
             )

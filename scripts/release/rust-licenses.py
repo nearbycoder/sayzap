@@ -3,7 +3,7 @@
 license, and fails if any license isn't on the allowlist of licenses that permit free public
 open-source redistribution.
 
-    scripts/release/rust-licenses.py [--target <triple>] [--out licenses/RUST_CRATES.md]
+    scripts/release/rust-licenses.py [--target <triple>] [--features <list>] [--out licenses/RUST_CRATES.md]
 """
 import argparse, json, re, subprocess, sys
 
@@ -16,27 +16,77 @@ ALLOWED = {
 }
 SHIPPED = ["sayzap", "sayzap-engine"]
 
+_TOKEN_RE = re.compile(r"\(|\)|\bAND\b|\bOR\b|\bWITH\b|/|[A-Za-z0-9.\-+]+")
+
 
 def expr_ok(expr: str) -> bool:
-    """True when an SPDX expression can be satisfied with allowed licenses."""
-    expr = expr.replace("/", " OR ").strip()
-    # Evaluate OR of ANDs (crates don't nest parentheses deeply; flatten them).
-    expr = expr.replace("(", " ").replace(")", " ")
-    for alt in re.split(r"\s+OR\s+", expr):
-        parts = [p.strip() for p in re.split(r"\s+AND\s+", alt) if p.strip()]
-        if parts and all(p in ALLOWED for p in parts):
-            return True
-    return False
+    """Evaluates an SPDX boolean expression (OR < AND, parentheses, WITH exceptions, legacy '/')."""
+    tokens = _TOKEN_RE.findall(expr.strip())
+    if not tokens:
+        return False
+    pos = 0
+
+    def peek():
+        return tokens[pos] if pos < len(tokens) else None
+
+    def consume():
+        nonlocal pos
+        tok = tokens[pos]
+        pos += 1
+        return tok
+
+    def parse_or() -> bool:
+        val = parse_and()
+        while peek() in ("OR", "/"):
+            consume()
+            rhs = parse_and()
+            val = val or rhs
+        return val
+
+    def parse_and() -> bool:
+        val = parse_atom()
+        while peek() == "AND":
+            consume()
+            rhs = parse_atom()
+            val = val and rhs
+        return val
+
+    def parse_atom() -> bool:
+        tok = peek()
+        if tok == "(":
+            consume()
+            val = parse_or()
+            if peek() != ")":
+                raise ValueError("unclosed '('")
+            consume()
+            return val
+        if tok is None or tok in (")", "AND", "OR", "WITH", "/"):
+            raise ValueError(f"unexpected token {tok!r}")
+        ident = consume()
+        if peek() == "WITH":
+            consume()
+            exc = consume()
+            ident = f"{ident} WITH {exc}"
+        return ident in ALLOWED
+
+    try:
+        res = parse_or()
+        return res and pos == len(tokens)
+    except ValueError:
+        return False
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--target")
+    ap.add_argument("--features")
     ap.add_argument("--out")
     a = ap.parse_args()
     cmd = ["cargo", "metadata", "--format-version", "1", "--locked"]
     if a.target:
         cmd += ["--filter-platform", a.target]
+    if a.features:
+        cmd += ["--features", a.features]
     meta = json.loads(subprocess.check_output(cmd))
     pkgs = {p["id"]: p for p in meta["packages"]}
     nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
@@ -65,7 +115,8 @@ def main():
     lines += [f"| {n} | {v} | {l} | {r} |" for n, v, l, r in rows]
     text = "\n".join(lines) + "\n"
     if a.out:
-        open(a.out, "w").write(text)
+        with open(a.out, "w", encoding="utf-8") as f:
+            f.write(text)
     else:
         print(text)
     if bad:

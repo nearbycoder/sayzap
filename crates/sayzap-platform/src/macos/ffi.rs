@@ -2,7 +2,7 @@
 
 #![allow(non_upper_case_globals, non_snake_case, dead_code)]
 
-use std::ffi::c_void;
+use std::ffi::{CStr, c_char, c_void};
 
 pub type CFTypeRef = *const c_void;
 pub type CFStringRef = *const c_void;
@@ -17,6 +17,8 @@ pub type AXUIElementRef = *mut c_void;
 pub type AXError = i32;
 pub type CFIndex = isize;
 pub type CFTypeID = usize;
+/// Apple's `Boolean` (`typedef unsigned char`): any non-zero byte is true.
+pub type MacBoolean = u8;
 
 pub type CGEventTapCallBack = unsafe extern "C" fn(proxy: CGEventTapProxy, kind: u32, event: CGEventRef, user_info: *mut c_void) -> CGEventRef;
 
@@ -24,7 +26,6 @@ pub const kCGHIDEventTap: u32 = 0;
 pub const kCGSessionEventTap: u32 = 1;
 pub const kCGHeadInsertEventTap: u32 = 0;
 pub const kCGEventTapOptionDefault: u32 = 0;
-pub const kCGEventTapOptionListenOnly: u32 = 1;
 
 pub const kCGEventKeyDown: u32 = 10;
 pub const kCGEventKeyUp: u32 = 11;
@@ -73,11 +74,13 @@ unsafe extern "C" {
     pub static kCFBooleanTrue: CFTypeRef;
     pub static kCFTypeDictionaryKeyCallBacks: CFDictionaryKeyCallBacks;
     pub static kCFTypeDictionaryValueCallBacks: CFDictionaryValueCallBacks;
+    pub fn CFRetain(cf: CFTypeRef) -> CFTypeRef;
     pub fn CFRelease(cf: CFTypeRef);
     pub fn CFRunLoopGetCurrent() -> CFRunLoopRef;
     pub fn CFRunLoopRun();
     pub fn CFRunLoopStop(rl: CFRunLoopRef);
     pub fn CFRunLoopAddSource(rl: CFRunLoopRef, source: CFRunLoopSourceRef, mode: CFStringRef);
+    pub fn CFRunLoopRemoveSource(rl: CFRunLoopRef, source: CFRunLoopSourceRef, mode: CFStringRef);
     pub fn CFMachPortCreateRunLoopSource(alloc: CFTypeRef, port: CFMachPortRef, order: CFIndex) -> CFRunLoopSourceRef;
     pub fn CFMachPortInvalidate(port: CFMachPortRef);
     pub fn CFDictionaryCreate(
@@ -88,9 +91,10 @@ unsafe extern "C" {
         key_cb: *const CFDictionaryKeyCallBacks,
         value_cb: *const CFDictionaryValueCallBacks,
     ) -> CFDictionaryRef;
-    pub fn CFStringCreateWithBytes(alloc: CFTypeRef, bytes: *const u8, len: CFIndex, encoding: u32, external: bool) -> CFStringRef;
+    pub fn CFStringCreateWithBytes(alloc: CFTypeRef, bytes: *const u8, len: CFIndex, encoding: u32, external: MacBoolean) -> CFStringRef;
     pub fn CFStringGetLength(s: CFStringRef) -> CFIndex;
-    pub fn CFStringGetCString(s: CFStringRef, buf: *mut u8, size: CFIndex, encoding: u32) -> bool;
+    pub fn CFStringGetCStringPtr(s: CFStringRef, encoding: u32) -> *const c_char;
+    pub fn CFStringGetCString(s: CFStringRef, buf: *mut u8, size: CFIndex, encoding: u32) -> MacBoolean;
     pub fn CFGetTypeID(cf: CFTypeRef) -> CFTypeID;
     pub fn CFStringGetTypeID() -> CFTypeID;
 }
@@ -107,15 +111,13 @@ unsafe extern "C" {
     pub fn CGEventCreateKeyboardEvent(source: CGEventSourceRef, keycode: u16, down: bool) -> CGEventRef;
     pub fn CGEventKeyboardSetUnicodeString(event: CGEventRef, len: usize, chars: *const u16);
     pub fn CGEventPost(tap: u32, event: CGEventRef);
-    pub fn CGPreflightPostEventAccess() -> bool;
-    pub fn CGRequestPostEventAccess() -> bool;
 }
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
     pub static kAXTrustedCheckOptionPrompt: CFStringRef;
-    pub fn AXIsProcessTrusted() -> bool;
-    pub fn AXIsProcessTrustedWithOptions(options: CFDictionaryRef) -> bool;
+    pub fn AXIsProcessTrusted() -> MacBoolean;
+    pub fn AXIsProcessTrustedWithOptions(options: CFDictionaryRef) -> MacBoolean;
     pub fn AXUIElementCreateApplication(pid: i32) -> AXUIElementRef;
     pub fn AXUIElementCopyAttributeValue(element: AXUIElementRef, attribute: CFStringRef, value: *mut CFTypeRef) -> AXError;
     pub fn AXUIElementSetMessagingTimeout(element: AXUIElementRef, seconds: f32) -> AXError;
@@ -123,7 +125,7 @@ unsafe extern "C" {
 
 #[link(name = "Carbon", kind = "framework")]
 unsafe extern "C" {
-    pub fn IsSecureEventInputEnabled() -> bool;
+    pub fn IsSecureEventInputEnabled() -> MacBoolean;
 }
 
 /// An owned CF object, released on drop.
@@ -138,9 +140,20 @@ impl Drop for Cf {
     }
 }
 
+/// An immutable, process-lifetime CFString cached in a `OnceLock`.
+pub struct StaticCfString(pub CFStringRef);
+// SAFETY: immutable CFStringRef created once and never released or mutated.
+unsafe impl Send for StaticCfString {}
+unsafe impl Sync for StaticCfString {}
+
 pub fn cfstring(s: &str) -> Cf {
     // SAFETY: valid UTF-8 bytes with their length.
-    Cf(unsafe { CFStringCreateWithBytes(std::ptr::null(), s.as_ptr(), s.len() as CFIndex, kCFStringEncodingUTF8, false) })
+    Cf(unsafe { CFStringCreateWithBytes(std::ptr::null(), s.as_ptr(), s.len() as CFIndex, kCFStringEncodingUTF8, 0) })
+}
+
+pub fn static_cfstring(s: &str) -> StaticCfString {
+    // SAFETY: valid UTF-8 bytes with their length; intentionally leaked for process lifetime.
+    StaticCfString(unsafe { CFStringCreateWithBytes(std::ptr::null(), s.as_ptr(), s.len() as CFIndex, kCFStringEncodingUTF8, 0) })
 }
 
 /// Copies a CFString into a Rust String (None when `cf` isn't a string).
@@ -148,18 +161,37 @@ pub(super) fn string_from_cf(cf: CFTypeRef) -> Option<String> {
     if cf.is_null() {
         return None;
     }
-    // SAFETY: type-checked before treating it as a CFString; the buffer is sized for UTF-8.
+    // SAFETY: type-checked before treating it as a CFString; buffer sized for UTF-8.
     unsafe {
         if CFGetTypeID(cf) != CFStringGetTypeID() {
             return None;
         }
+        let fast = CFStringGetCStringPtr(cf, kCFStringEncodingUTF8);
+        if !fast.is_null() {
+            return Some(CStr::from_ptr(fast).to_string_lossy().into_owned());
+        }
         let len = CFStringGetLength(cf);
-        let cap = (len as usize) * 4 + 1;
+        if len < 0 {
+            return None;
+        }
+        let cap = (len as usize).saturating_mul(4).saturating_add(1);
+        if cap <= 512 {
+            let mut stack = [0u8; 512];
+            if CFStringGetCString(cf, stack.as_mut_ptr(), stack.len() as CFIndex, kCFStringEncodingUTF8) == 0 {
+                return None;
+            }
+            let end = stack.iter().position(|&b| b == 0).unwrap_or(stack.len());
+            return Some(String::from_utf8_lossy(&stack[..end]).into_owned());
+        }
         let mut buf = vec![0u8; cap];
-        if !CFStringGetCString(cf, buf.as_mut_ptr(), cap as CFIndex, kCFStringEncodingUTF8) {
+        if CFStringGetCString(cf, buf.as_mut_ptr(), cap as CFIndex, kCFStringEncodingUTF8) == 0 {
             return None;
         }
         let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-        Some(String::from_utf8_lossy(&buf[..end]).into_owned())
+        buf.truncate(end);
+        Some(match String::from_utf8(buf) {
+            Ok(s) => s,
+            Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
+        })
     }
 }

@@ -746,6 +746,7 @@ const bars = Array.from({ length: HUD_BARS }, (_, i) => waveColor(i / (HUD_BARS 
     color: var(--mint);
   }
   .hud__badge {
+    position: relative;
     display: grid;
     place-items: center;
     width: 30px;
@@ -754,12 +755,23 @@ const bars = Array.from({ length: HUD_BARS }, (_, i) => waveColor(i / (HUD_BARS 
     background: linear-gradient(135deg, #7c5cff, #c14be6 58%, #ff4d8d);
     flex: none;
   }
-  .hud[data-state='listening'] .hud__badge {
+  .hud__badge::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+    border-radius: 50%;
+    background: rgb(255 77 141 / 0.28);
+    transform: scale(0.75);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .hud[data-state='listening'] .hud__badge::after {
     animation: badgepulse 1.2s ease-in-out infinite;
   }
   @keyframes badgepulse {
     50% {
-      box-shadow: 0 0 0 6px rgb(255 77 141 / 0.25);
+      transform: scale(1);
+      opacity: 1;
     }
   }
   .hud__bars {
@@ -775,7 +787,6 @@ const bars = Array.from({ length: HUD_BARS }, (_, i) => waveColor(i / (HUD_BARS 
     border-radius: 3px;
     transform: scaleY(0.12);
     transform-origin: center;
-    will-change: transform;
   }
   .hud__status {
     font-family: var(--font-mono);

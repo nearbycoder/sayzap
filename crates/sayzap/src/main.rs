@@ -20,6 +20,11 @@ use crate::controller::{Controller, Ports};
 use crate::hud::{Hud, Waveform};
 use crate::state::{Cmd, Ui};
 
+/// Application ID: matches the Linux `.desktop` / AppStream / SNI ID (`io.github.nearbycoder.Sayzap`)
+/// so Wayland compositors pair the window icon, and the macOS `CFBundleIdentifier` on Apple platforms.
+#[cfg(target_os = "linux")]
+pub const APP_ID: &str = "io.github.nearbycoder.Sayzap";
+#[cfg(not(target_os = "linux"))]
 pub const APP_ID: &str = "io.github.nearbycoder.sayzap";
 const WINDOW: (f32, f32) = (960.0, 700.0);
 
@@ -27,7 +32,7 @@ const WINDOW: (f32, f32) = (960.0, 700.0);
 /// controller, microphone, tray or single-instance check.
 fn is_headless(args: &[String]) -> bool {
     const FLAGS: &[&str] = &["--snap", "--tree", "--script", "--list-scenes", "--list-windows", "--trace", "--strip", "--video", "--html", "--desktop", "--frames", "--out"];
-    args.iter().any(|a| FLAGS.iter().any(|f| a == f || a.starts_with(&format!("{f}="))))
+    args.iter().any(|a| FLAGS.iter().any(|f| a.strip_prefix(f).is_some_and(|rest| rest.is_empty() || rest.starts_with('='))))
 }
 
 fn demo_ui() -> Ui {
@@ -61,7 +66,7 @@ fn hud_preview() {
         poll: Some(hud::demo_poll),
         ..AppSpec::new("Sayzap HUD", hud::SIZE, Hud::preview, hud::view)
     };
-    App::new(spec).window_options(WindowOptions { transparent: true, borderless: true, ..Default::default() }).run();
+    App::new(spec).window_options(WindowOptions::default().transparent(true).borderless(true)).run();
 }
 
 fn main() {
@@ -100,7 +105,6 @@ fn main() {
         eprintln!("Sayzap can't create its data folders: {e}");
     }
     logging::init(&paths.logs);
-    paths.cleanup_legacy_beta_files();
     let settings = Settings::load(&paths.settings_file());
     let background = args.iter().any(|a| a == "--background");
     let show_window = !settings.onboarding_done || !background;
@@ -121,7 +125,9 @@ fn main() {
     let wave = Waveform::new();
     let elapsed = LiveText::new("0:00");
     let hud_handle = app.overlay(
-        OverlaySpec { name: "sayzap-hud", size: hud::SIZE, edge: controller::hud_edge_for(&settings), margin: 72.0, align: rune::Align::Center, inset: 0.0, interactive: false, view: hud::view }
+        OverlaySpec::new("sayzap-hud", hud::SIZE, hud::view)
+            .edge(controller::hud_edge_for(&settings))
+            .margin(72.0)
             .options(OverlayOptions { prewarm: true, ..Default::default() }),
         Hud::new(wave.clone(), elapsed.clone()),
     );
@@ -140,17 +146,17 @@ fn main() {
     // Dock icon while the window is up.
     handle.update(move |ui, _| {
         shortcuts::register_toggle(ui);
-        if show_window {
-            if let Some(a) = &ui.app {
-                a.set_dock_icon(true);
-            }
+        if show_window
+            && let Some(a) = &ui.app
+        {
+            a.set_dock_icon(true);
         }
     });
 
     let _controller = Controller::spawn(paths, settings, Ports { ui: Some(handle.clone()), hud: Some(hud_handle), tray: Some(tray.clone()) }, wave, elapsed, cmd_rx);
     app.run();
     let _ = cmd_tx.send(Cmd::Quit);
-    drop(tray.lock().unwrap_or_else(|e| e.into_inner()).take());
+    tray.close();
 }
 
 #[cfg(test)]

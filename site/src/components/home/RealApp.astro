@@ -7,6 +7,8 @@ const video = hudDemo();
 const hasVideo = Boolean(video.webm || video.mp4);
 const webp = import.meta.env.PROD; // .webp twins are generated at build time (see integrations/media-webp.mjs)
 const toWebp = (src: string) => src.replace(/\.png$/, '.webp');
+const toWebp800 = (src: string) => src.replace(/\.png$/, '-800w.webp');
+const posterSrc = video.poster ? url(webp ? toWebp800(video.poster) : video.poster) : undefined;
 
 const captions: Record<(typeof APP_SCREENS)[number], { title: string; text: string }> = {
   home: { title: 'Home', text: 'Your live push-to-talk status, shortcut guide and recent dictations in one calm view.' },
@@ -36,6 +38,7 @@ const screens = APP_SCREENS.map((id) => ({ id, ...captions[id], shot: appScreens
               <video
                 class="hudrec__video"
                 data-hud-video
+                aria-label="Sayzap floating HUD demo video"
                 muted
                 loop
                 playsinline
@@ -43,10 +46,10 @@ const screens = APP_SCREENS.map((id) => ({ id, ...captions[id], shot: appScreens
                 preload="none"
                 width="1600"
                 height="900"
-                poster={video.poster ? url(video.poster) : undefined}
+                data-poster={posterSrc}
               >
-                {video.webm && <source src={url(video.webm)} type="video/webm" />}
                 {video.mp4 && <source src={url(video.mp4)} type="video/mp4" />}
+                {video.webm && <source src={url(video.webm)} type="video/webm" />}
               </video>
             )
           }
@@ -78,7 +81,13 @@ const screens = APP_SCREENS.map((id) => ({ id, ...captions[id], shot: appScreens
                 {s.shot.light && s.shot.dark && (
                   <>
                     <picture class="shot__img shot__img--light">
-                      {webp && <source type="image/webp" srcset={url(toWebp(s.shot.light.src))} />}
+                      {webp && (
+                        <source
+                          type="image/webp"
+                          srcset={`${url(toWebp800(s.shot.light.src))} 800w, ${url(toWebp(s.shot.light.src))} ${s.shot.light.width}w`}
+                          sizes="(min-width: 980px) 52vw, 92vw"
+                        />
+                      )}
                       <img
                         src={url(s.shot.light.src)}
                         width={s.shot.light.width}
@@ -89,7 +98,13 @@ const screens = APP_SCREENS.map((id) => ({ id, ...captions[id], shot: appScreens
                       />
                     </picture>
                     <picture class="shot__img shot__img--dark">
-                      {webp && <source type="image/webp" srcset={url(toWebp(s.shot.dark.src))} />}
+                      {webp && (
+                        <source
+                          type="image/webp"
+                          srcset={`${url(toWebp800(s.shot.dark.src))} 800w, ${url(toWebp(s.shot.dark.src))} ${s.shot.dark.width}w`}
+                          sizes="(min-width: 980px) 52vw, 92vw"
+                        />
+                      )}
                       <img
                         src={url(s.shot.dark.src)}
                         width={s.shot.dark.width}
@@ -119,11 +134,32 @@ const screens = APP_SCREENS.map((id) => ({ id, ...captions[id], shot: appScreens
       (function () {
         var v = document.querySelector('[data-hud-video]');
         var calm = window.matchMedia('(prefers-reduced-motion: reduce)');
-        if (!v || !('IntersectionObserver' in window)) return;
-        new IntersectionObserver(function (entries) {
-          if (entries[0].isIntersecting && !calm.matches) v.play().catch(function () {});
+        if (!v) return;
+        var inView = false;
+        function syncPlay() {
+          if (inView && !calm.matches && !document.hidden) v.play().catch(function () {});
           else v.pause();
+        }
+        if (!('IntersectionObserver' in window)) {
+          if (v.dataset.poster) v.poster = v.dataset.poster;
+          return;
+        }
+        var posterIo = new IntersectionObserver(
+          function (entries) {
+            if (entries[0].isIntersecting) {
+              if (v.dataset.poster && !v.poster) v.poster = v.dataset.poster;
+              posterIo.disconnect();
+            }
+          },
+          { rootMargin: '400px 0px' },
+        );
+        posterIo.observe(v);
+        new IntersectionObserver(function (entries) {
+          inView = entries[0].isIntersecting;
+          syncPlay();
         }).observe(v);
+        document.addEventListener('visibilitychange', syncPlay);
+        calm.addEventListener('change', syncPlay);
       })();
     </script>
   )

@@ -23,10 +23,10 @@ impl Paths {
             return Self::rooted(PathBuf::from(home));
         }
         // A `portable.txt` next to the executable keeps everything beside it (Windows zip).
-        if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())) {
-            if dir.join("portable.txt").exists() {
-                return Self::rooted(dir.join("SayzapData"));
-            }
+        if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf()))
+            && dir.join("portable.txt").exists()
+        {
+            return Self::rooted(dir.join("SayzapData"));
         }
         let name = if cfg!(target_os = "linux") { "sayzap" } else { "Sayzap" };
         let config = dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join(name);

@@ -4,7 +4,7 @@
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use std::sync::Arc;
 
 // Keep llama-cpp-sys-2 (and so ggml) linked after this crate's archive.
@@ -154,27 +154,27 @@ pub struct AbortFlag(Arc<AtomicBool>);
 
 impl AbortFlag {
     pub fn set(&self) {
-        self.0.store(true, Ordering::SeqCst);
+        self.0.store(true, Ordering::Release);
     }
     pub fn clear(&self) {
-        self.0.store(false, Ordering::SeqCst);
+        self.0.store(false, Ordering::Release);
     }
     pub fn is_set(&self) -> bool {
-        self.0.load(Ordering::SeqCst)
+        self.0.load(Ordering::Acquire)
     }
 }
 
 unsafe extern "C" fn abort_cb(data: *mut c_void) -> bool {
     // SAFETY: `data` points at the AtomicBool inside an `AbortFlag` kept alive across `full`.
     let flag = unsafe { &*(data as *const AtomicBool) };
-    flag.load(Ordering::SeqCst)
+    flag.load(Ordering::Relaxed)
 }
 
 unsafe extern "C" fn encoder_begin_cb(_ctx: *mut sys::whisper_context, _state: *mut sys::whisper_state, data: *mut c_void) -> bool {
     // Returning false skips the encoder (and so the whole run) when aborted before it starts.
     // SAFETY: as above.
     let flag = unsafe { &*(data as *const AtomicBool) };
-    !flag.load(Ordering::SeqCst)
+    !flag.load(Ordering::Relaxed)
 }
 
 /// Why a run produced nothing.
@@ -187,9 +187,17 @@ pub enum RunError {
 impl State {
     /// Runs the full pipeline (mel → encoder → decoder) on 16 kHz mono f32 samples.
     pub fn full(&mut self, params: &Params, samples: &[f32], abort: &AbortFlag) -> Result<(), RunError> {
+        let Ok(n_samples) = i32::try_from(samples.len()) else {
+            return Err(RunError::Failed(-1));
+        };
         let lang = params.language.as_deref().map(|l| CString::new(l).unwrap_or_default());
-        let auto = CString::new("auto").unwrap();
-        let prompt = params.initial_prompt.as_deref().filter(|p| !p.is_empty()).map(|p| CString::new(p.replace('\0', "")).unwrap_or_default());
+        let prompt = params.initial_prompt.as_deref().filter(|p| !p.is_empty()).map(|p| {
+            if p.as_bytes().contains(&0) {
+                CString::new(p.replace('\0', "")).unwrap_or_default()
+            } else {
+                CString::new(p).unwrap_or_default()
+            }
+        });
         let vad_model = params.vad_model.as_deref().map(|p| CString::new(p).unwrap_or_default());
         // SAFETY: the C strings, the abort flag and `samples` all outlive the call; whisper only
         // reads them during `whisper_full_with_state`.
@@ -215,7 +223,7 @@ impl State {
             p.detect_language = params.detect_only;
             p.language = match &lang {
                 Some(l) => l.as_ptr(),
-                None => auto.as_ptr(),
+                None => c"auto".as_ptr(),
             };
             if let Some(prompt) = &prompt {
                 p.initial_prompt = prompt.as_ptr();
@@ -246,7 +254,7 @@ impl State {
             p.abort_callback_user_data = flag_ptr;
             p.encoder_begin_callback = Some(encoder_begin_cb);
             p.encoder_begin_callback_user_data = flag_ptr;
-            sys::whisper_full_with_state(self.ctx.ptr, self.ptr, p, samples.as_ptr(), samples.len() as i32)
+            sys::whisper_full_with_state(self.ctx.ptr, self.ptr, p, samples.as_ptr(), n_samples)
         };
         if abort.is_set() {
             return Err(RunError::Aborted);
@@ -288,9 +296,11 @@ impl State {
 
     /// Detects the spoken language from the first 30 s of `samples`. Returns (code, probability).
     pub fn detect_language(&mut self, samples: &[f32], threads: i32) -> Option<(String, f32)> {
+        let cap = samples.len().min(SAMPLE_RATE * 30);
+        let n_samples = i32::try_from(cap).ok()?;
         // SAFETY: live context/state; `probs` has room for every language id.
         unsafe {
-            if sys::whisper_pcm_to_mel_with_state(self.ctx.ptr, self.ptr, samples.as_ptr(), samples.len() as i32, threads) != 0 {
+            if sys::whisper_pcm_to_mel_with_state(self.ctx.ptr, self.ptr, samples.as_ptr(), n_samples, threads) != 0 {
                 return None;
             }
             let n = (sys::whisper_lang_max_id() + 1) as usize;
@@ -338,13 +348,16 @@ impl Vad {
 
     /// Speech spans in `samples` as (start_ms, end_ms).
     pub fn speech_segments(&mut self, samples: &[f32]) -> Vec<(i64, i64)> {
+        let Ok(n_samples) = i32::try_from(samples.len()) else {
+            return Vec::new();
+        };
         // SAFETY: live VAD context; the segments object is freed before returning.
         unsafe {
             let mut params = sys::whisper_vad_default_params();
             params.min_silence_duration_ms = 300;
             params.speech_pad_ms = 120;
             params.min_speech_duration_ms = 150;
-            let segs = sys::whisper_vad_segments_from_samples(self.ptr, params, samples.as_ptr(), samples.len() as i32);
+            let segs = sys::whisper_vad_segments_from_samples(self.ptr, params, samples.as_ptr(), n_samples);
             if segs.is_null() {
                 return Vec::new();
             }
@@ -372,22 +385,19 @@ impl Drop for Vad {
 
 /// Routes whisper/ggml logging. `None` silences it.
 pub fn set_log_sink(sink: Option<fn(level: u32, text: &str)>) {
-    static SINK: std::sync::OnceLock<std::sync::Mutex<Option<fn(u32, &str)>>> = std::sync::OnceLock::new();
-    let slot = SINK.get_or_init(|| std::sync::Mutex::new(None));
-    *slot.lock().unwrap() = sink;
+    static SINK: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
+    let ptr = sink.map_or(std::ptr::null_mut(), |f| f as *mut ());
+    SINK.store(ptr, Ordering::Release);
     unsafe extern "C" fn cb(level: sys::ggml_log_level, text: *const c_char, _: *mut c_void) {
-        if text.is_null() {
+        let raw = SINK.load(Ordering::Acquire);
+        if raw.is_null() || text.is_null() {
             return;
         }
-        // SAFETY: whisper passes a NUL-terminated string.
+        // SAFETY: `raw` was stored from a `fn(u32, &str)` function pointer, and whisper passes a
+        // NUL-terminated string.
+        let f: fn(u32, &str) = unsafe { std::mem::transmute(raw) };
         let s = unsafe { CStr::from_ptr(text) }.to_string_lossy();
-        if let Some(slot) = SINK.get() {
-            if let Ok(g) = slot.lock() {
-                if let Some(f) = *g {
-                    f(level, s.trim_end());
-                }
-            }
-        }
+        f(level, s.trim_end());
     }
     // SAFETY: the callback is a plain fn with no captured state.
     unsafe { sys::whisper_log_set(Some(cb), std::ptr::null_mut()) }

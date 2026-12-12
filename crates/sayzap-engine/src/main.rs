@@ -15,7 +15,7 @@ mod llm;
 mod stt;
 mod wav;
 
-use std::io::{self, BufReader, Write};
+use std::io::{self, BufReader, BufWriter, Write};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -25,7 +25,7 @@ use sayzap_proto::{self as proto, Event, Frame, Request};
 
 /// Serialized writer for protocol events.
 #[derive(Clone)]
-pub struct Out(Arc<Mutex<io::Stdout>>);
+pub struct Out(Arc<Mutex<BufWriter<io::Stdout>>>);
 
 impl Out {
     pub fn send(&self, ev: &Event) {
@@ -136,7 +136,7 @@ fn main() {
 
 /// The stdio protocol loop.
 fn serve(backend: Arc<llama_cpp_2::llama_backend::LlamaBackend>) {
-    let out = Out(Arc::new(Mutex::new(io::stdout())));
+    let out = Out(Arc::new(Mutex::new(BufWriter::with_capacity(8192, io::stdout()))));
     let (stt_tx, stt_rx) = unbounded::<stt::Msg>();
     let (llm_tx, llm_rx) = unbounded::<llm::Msg>();
     let abort = sayzap_whisper_sys::AbortFlag::default();

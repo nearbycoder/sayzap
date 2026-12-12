@@ -68,7 +68,8 @@ pub enum UpdateError {
 pub fn verify(manifest: &[u8], signature_b64: &str, key: &VerifyingKey) -> Result<Manifest, UpdateError> {
     let sig_bytes = base64::engine::general_purpose::STANDARD.decode(signature_b64.trim()).map_err(|_| UpdateError::BadSignature)?;
     let sig = Signature::from_slice(&sig_bytes).map_err(|_| UpdateError::BadSignature)?;
-    let mut msg = DOMAIN.to_vec();
+    let mut msg = Vec::with_capacity(DOMAIN.len() + manifest.len());
+    msg.extend_from_slice(DOMAIN);
     msg.extend_from_slice(manifest);
     key.verify_strict(&msg, &sig).map_err(|_| UpdateError::BadSignature)?;
     serde_json::from_slice(manifest).map_err(|e| UpdateError::Malformed(e.to_string()))
@@ -106,6 +107,26 @@ pub enum Check {
 }
 
 #[cfg(feature = "net")]
+#[derive(Deserialize)]
+struct GhAsset {
+    name: String,
+    browser_download_url: String,
+}
+
+#[cfg(feature = "net")]
+#[derive(Deserialize)]
+struct GhRelease {
+    #[serde(default)]
+    tag_name: String,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
+    #[serde(default)]
+    assets: Vec<GhAsset>,
+}
+
+#[cfg(feature = "net")]
 /// Asks GitHub for recent releases, picks the newest one that has a signed manifest, verifies it
 /// and compares versions. Blocking; run off the UI thread.
 pub fn check(repo: &str, current: &str, include_prereleases: bool, key: &VerifyingKey) -> Result<Check, UpdateError> {
@@ -121,32 +142,44 @@ pub fn check(repo: &str, current: &str, include_prereleases: bool, key: &Verifyi
         .call()
         .map_err(|e| UpdateError::Network(e.to_string()))?
         .into_body()
+        .with_config()
+        .limit(2 * 1024 * 1024)
         .read_to_string()
         .map_err(|e| UpdateError::Network(e.to_string()))?;
-    let releases: serde_json::Value = serde_json::from_str(&body).map_err(|e| UpdateError::Malformed(e.to_string()))?;
+    let releases: Vec<GhRelease> = serde_json::from_str(&body).map_err(|e| UpdateError::Malformed(e.to_string()))?;
     let mut best: Option<(semver::Version, String, String)> = None;
-    for r in releases.as_array().into_iter().flatten() {
-        if r["draft"].as_bool().unwrap_or(false) || (!include_prereleases && r["prerelease"].as_bool().unwrap_or(false)) {
+    for r in releases {
+        if r.draft || (!include_prereleases && r.prerelease) {
             continue;
         }
-        let Some(tag) = r["tag_name"].as_str() else { continue };
-        let Ok(v) = semver::Version::parse(tag.trim_start_matches('v')) else { continue };
-        let assets = r["assets"].as_array().cloned().unwrap_or_default();
-        let find = |name: &str| assets.iter().find(|a| a["name"].as_str() == Some(name)).and_then(|a| a["browser_download_url"].as_str()).map(String::from);
-        if let (Some(m), Some(s)) = (find("update-manifest.json"), find("update-manifest.json.sig")) {
-            if best.as_ref().is_none_or(|(bv, _, _)| v > *bv) {
-                best = Some((v, m, s));
-            }
+        let Ok(v) = semver::Version::parse(r.tag_name.trim_start_matches('v')) else { continue };
+        let find = |name: &str| r.assets.iter().find(|a| a.name == name).map(|a| a.browser_download_url.clone());
+        if let (Some(m), Some(s)) = (find("update-manifest.json"), find("update-manifest.json.sig"))
+            && best.as_ref().is_none_or(|(bv, _, _)| v > *bv)
+        {
+            best = Some((v, m, s));
         }
     }
-    let Some((_, manifest_url, sig_url)) = best else {
+    let Some((best_ver, manifest_url, sig_url)) = best else {
         return Ok(Check::UpToDate { latest: current.into() });
     };
-    let fetch = |u: &str| -> Result<Vec<u8>, UpdateError> {
-        agent.get(u).call().map_err(|e| UpdateError::Network(e.to_string()))?.into_body().read_to_vec().map_err(|e| UpdateError::Network(e.to_string()))
+    if semver::Version::parse(current.trim_start_matches('v')).is_ok_and(|cur| best_ver <= cur) {
+        return Ok(Check::UpToDate { latest: best_ver.to_string() });
+    }
+    let fetch = |u: &str, max_bytes: u64| -> Result<Vec<u8>, UpdateError> {
+        agent
+            .get(u)
+            .call()
+            .map_err(|e| UpdateError::Network(e.to_string()))?
+            .into_body()
+            .with_config()
+            .limit(max_bytes)
+            .read_to_vec()
+            .map_err(|e| UpdateError::Network(e.to_string()))
     };
-    let manifest_bytes = fetch(&manifest_url)?;
-    let sig = String::from_utf8_lossy(&fetch(&sig_url)?).to_string();
+    let manifest_bytes = fetch(&manifest_url, 1024 * 1024)?;
+    let sig_bytes = fetch(&sig_url, 4096)?;
+    let sig = String::from_utf8_lossy(&sig_bytes);
     let manifest = verify(&manifest_bytes, &sig, key)?;
     Ok(classify(current, manifest))
 }
@@ -223,6 +256,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "net")]
     #[ignore = "network: reads the published releases on GitHub"]
     fn published_release_has_a_valid_signed_manifest() {
         let key = embedded_public_key();

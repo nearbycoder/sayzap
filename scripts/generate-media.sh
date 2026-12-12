@@ -62,7 +62,7 @@ if [[ "$SKIP_REEL" -eq 0 ]]; then
   cp "$SITE_DEMO/hud-demo-poster.png" "$DOCS_IMG/hero-workflow.png"
 
   # WebM (VP9) and MP4 (H.264) for the website
-  ffmpeg -y -loglevel error -i "$TMP_REEL/reel.mov" -c:v libvpx-vp9 -crf 30 -b:v 0 -pix_fmt yuv420p -an "$SITE_DEMO/hud-demo.webm"
+  ffmpeg -y -loglevel error -i "$TMP_REEL/reel.mov" -c:v libvpx-vp9 -crf 30 -b:v 0 -row-mt 1 -threads 0 -pix_fmt yuv420p -an "$SITE_DEMO/hud-demo.webm"
   ffmpeg -y -loglevel error -i "$TMP_REEL/reel.mov" -c:v libx264 -crf 22 -pix_fmt yuv420p -movflags +faststart -an "$SITE_DEMO/hud-demo.mp4"
 
   # Short animated GIF for GitHub README (800px wide, 15 fps, custom palette, ~1-2 MB)
@@ -73,7 +73,11 @@ fi
 
 echo "==> Optimizing PNGs (target <= 300 KB each)"
 if [[ -d "$ROOT/site/node_modules/sharp" ]]; then
-  (cd "$ROOT/site" && node --input-type=module - "$DOCS_IMG" "$SITE_DEMO/hud-demo-poster.png" <<'EOF'
+  EXTRA_PNG=""
+  if [[ "$SKIP_REEL" -eq 0 && -f "$SITE_DEMO/hud-demo-poster.png" ]]; then
+    EXTRA_PNG="$SITE_DEMO/hud-demo-poster.png"
+  fi
+  (cd "$ROOT/site" && node --input-type=module - "$DOCS_IMG" "$EXTRA_PNG" <<'EOF'
 import sharp from 'sharp';
 import { readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -106,11 +110,11 @@ fi
 
 echo "==> Syncing shared screenshots to site/public/media/app/"
 rm -f "$SITE_APP"/*.png
-for name in home history styles vocabulary models settings about onboarding-welcome onboarding-models; do
+for name in home history styles vocabulary models settings about; do
   cp "$DOCS_IMG/$name-light.png" "$SITE_APP/$name-light.png"
   cp "$DOCS_IMG/$name-dark.png" "$SITE_APP/$name-dark.png"
 done
-# Also keep the legacy site filename onboarding-light/dark pointing to onboarding-welcome for any references
+# The tour uses onboarding-{light,dark}.png (mapped to onboarding-welcome).
 cp "$DOCS_IMG/onboarding-welcome-light.png" "$SITE_APP/onboarding-light.png"
 cp "$DOCS_IMG/onboarding-welcome-dark.png" "$SITE_APP/onboarding-dark.png"
 

@@ -7,6 +7,8 @@
 #![allow(non_upper_case_globals)]
 
 use std::ffi::c_void;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossbeam_channel::Sender;
 
@@ -116,11 +118,14 @@ enum Target {
     Chord { keycode: i64, mods: Mods },
 }
 
+const MOD_MASK: u64 = kCGEventFlagMaskControl | kCGEventFlagMaskAlternate | kCGEventFlagMaskShift | kCGEventFlagMaskCommand;
+
 struct TapState {
     target: Target,
     sink: Sender<KeyInput>,
     port: CFMachPortRef,
     held: bool,
+    prev_flags: u64,
 }
 
 unsafe extern "C" fn callback(_proxy: CGEventTapProxy, kind: u32, event: CGEventRef, user_info: *mut c_void) -> CGEventRef {
@@ -132,35 +137,41 @@ unsafe extern "C" fn callback(_proxy: CGEventTapProxy, kind: u32, event: CGEvent
         return event;
     }
     // SAFETY: `event` is a live CGEvent for the duration of the callback.
-    let (keycode, flags, autorepeat, tagged) = unsafe {
-        (
-            CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode),
-            CGEventGetFlags(event),
-            CGEventGetIntegerValueField(event, kCGKeyboardEventAutorepeat) != 0,
-            CGEventGetIntegerValueField(event, kCGEventSourceUserData) == SAYZAP_EVENT_TAG,
-        )
-    };
+    let tagged = unsafe { CGEventGetIntegerValueField(event, kCGEventSourceUserData) == SAYZAP_EVENT_TAG };
     if tagged {
         return event; // our own typing
     }
-    let t = now_ms();
+    // SAFETY: `event` is a live CGEvent for the duration of the callback.
+    let (keycode, flags) = unsafe { (CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode), CGEventGetFlags(event)) };
     match &st.target {
         Target::Modifier { keycode: kc, bit } => match kind {
-            kCGEventFlagsChanged if keycode == *kc => {
-                let down = flags & bit != 0;
-                if down != st.held {
-                    st.held = down;
-                    let _ = st.sink.send(if down { KeyInput::Down(t) } else { KeyInput::Up(t) });
-                }
-            }
             kCGEventFlagsChanged => {
-                // Another modifier going down while ours is held means a combo.
-                if st.held && flags & (kCGEventFlagMaskControl | kCGEventFlagMaskAlternate | kCGEventFlagMaskShift | kCGEventFlagMaskCommand) != 0 && keycode != *kc {
-                    let _ = st.sink.send(KeyInput::Other(t));
+                let prev = st.prev_flags;
+                st.prev_flags = flags;
+                if keycode == *kc {
+                    let down = flags & bit != 0;
+                    if down != st.held {
+                        st.held = down;
+                        let t = now_ms();
+                        let _ = st.sink.try_send(if down { KeyInput::Down(t) } else { KeyInput::Up(t) });
+                    }
+                } else if st.held {
+                    // Only treat another modifier *going down* (0 -> 1 transition on a non-target
+                    // modifier bit) as a combo; releasing a prior modifier or toggling CapsLock/Fn
+                    // shouldn't cancel the hold.
+                    let newly_pressed = (flags & !prev) & MOD_MASK;
+                    if newly_pressed != 0 {
+                        let _ = st.sink.try_send(KeyInput::Other(now_ms()));
+                    }
                 }
             }
-            kCGEventKeyDown if !autorepeat => {
-                let _ = st.sink.send(if keycode == KC_ESCAPE { KeyInput::Escape(t) } else { KeyInput::Other(t) });
+            kCGEventKeyDown => {
+                // SAFETY: `event` is a live CGEvent.
+                let autorepeat = unsafe { CGEventGetIntegerValueField(event, kCGKeyboardEventAutorepeat) != 0 };
+                if !autorepeat {
+                    let t = now_ms();
+                    let _ = st.sink.try_send(if keycode == KC_ESCAPE { KeyInput::Escape(t) } else { KeyInput::Other(t) });
+                }
             }
             _ => {}
         },
@@ -168,17 +179,22 @@ unsafe extern "C" fn callback(_proxy: CGEventTapProxy, kind: u32, event: CGEvent
             kCGEventKeyDown if keycode == *kc && mods_from_flags(flags) == *mods => {
                 if !st.held {
                     st.held = true;
-                    let _ = st.sink.send(KeyInput::Down(t));
+                    let _ = st.sink.try_send(KeyInput::Down(now_ms()));
                 }
                 return std::ptr::null_mut(); // swallow the trigger (and its repeats)
             }
             kCGEventKeyUp if keycode == *kc && st.held => {
                 st.held = false;
-                let _ = st.sink.send(KeyInput::Up(t));
+                let _ = st.sink.try_send(KeyInput::Up(now_ms()));
                 return std::ptr::null_mut();
             }
-            kCGEventKeyDown if !autorepeat => {
-                let _ = st.sink.send(if keycode == KC_ESCAPE { KeyInput::Escape(t) } else { KeyInput::Other(t) });
+            kCGEventKeyDown => {
+                // SAFETY: `event` is a live CGEvent.
+                let autorepeat = unsafe { CGEventGetIntegerValueField(event, kCGKeyboardEventAutorepeat) != 0 };
+                if !autorepeat {
+                    let t = now_ms();
+                    let _ = st.sink.try_send(if keycode == KC_ESCAPE { KeyInput::Escape(t) } else { KeyInput::Other(t) });
+                }
             }
             _ => {}
         },
@@ -186,13 +202,22 @@ unsafe extern "C" fn callback(_proxy: CGEventTapProxy, kind: u32, event: CGEvent
     event
 }
 
-struct SendPtr(CFRunLoopRef);
-unsafe impl Send for SendPtr {}
+struct RetainedRunLoop(CFRunLoopRef);
+// SAFETY: `CFRunLoopStop` and `CFRelease` are thread-safe on a retained `CFRunLoopRef`.
+unsafe impl Send for RetainedRunLoop {}
 
-impl SendPtr {
-    /// A method (not a field read) so closures capture the whole `Send` wrapper.
+impl RetainedRunLoop {
     fn get(&self) -> CFRunLoopRef {
         self.0
+    }
+}
+
+impl Drop for RetainedRunLoop {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: we own one `CFRetain` reference.
+            unsafe { CFRelease(self.0 as CFTypeRef) };
+        }
     }
 }
 
@@ -207,29 +232,51 @@ pub fn watch(spec: &HotkeySpec, sink: Sender<KeyInput>) -> Result<WatchHandle, W
     if !super::perms::accessibility_trusted() {
         return Err(WatchError::NeedsAccessibility);
     }
-    let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<SendPtr, WatchError>>();
-    std::thread::Builder::new()
+    let stopped = Arc::new(AtomicBool::new(false));
+    let exited = Arc::new(AtomicBool::new(false));
+    let stopped_thread = Arc::clone(&stopped);
+    let exited_thread = Arc::clone(&exited);
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<RetainedRunLoop, WatchError>>();
+    let join = std::thread::Builder::new()
         .name("hotkey-tap".into())
         .spawn(move || {
-            let state = Box::into_raw(Box::new(TapState { target, sink, port: std::ptr::null_mut(), held: false }));
-            let mask: u64 = (1 << kCGEventKeyDown) | (1 << kCGEventKeyUp) | (1 << kCGEventFlagsChanged);
+            // Subscribe only to the event types this target inspects, cutting OS-wide Mach IPC
+            // wakeups roughly in half during normal typing.
+            let mask: u64 = match target {
+                Target::Modifier { .. } => (1 << kCGEventKeyDown) | (1 << kCGEventFlagsChanged),
+                Target::Chord { .. } => (1 << kCGEventKeyDown) | (1 << kCGEventKeyUp),
+            };
+            let state = Box::into_raw(Box::new(TapState { target, sink, port: std::ptr::null_mut(), held: false, prev_flags: 0 }));
             // SAFETY: standard tap setup on this thread's run loop; `state` outlives the loop and
             // is freed after it ends.
             unsafe {
                 let port = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault, mask, callback, state as *mut c_void);
                 if port.is_null() {
                     drop(Box::from_raw(state));
+                    exited_thread.store(true, Ordering::Release);
                     let _ = ready_tx.send(Err(WatchError::NeedsAccessibility));
                     return;
                 }
                 (*state).port = port;
                 let source = CFMachPortCreateRunLoopSource(std::ptr::null(), port, 0);
+                if source.is_null() {
+                    CFMachPortInvalidate(port);
+                    CFRelease(port);
+                    drop(Box::from_raw(state));
+                    exited_thread.store(true, Ordering::Release);
+                    let _ = ready_tx.send(Err(WatchError::Failed("couldn't create run-loop source".into())));
+                    return;
+                }
                 let rl = CFRunLoopGetCurrent();
                 CFRunLoopAddSource(rl, source, kCFRunLoopCommonModes);
                 CGEventTapEnable(port, true);
-                let _ = ready_tx.send(Ok(SendPtr(rl)));
-                CFRunLoopRun();
+                CFRetain(rl as CFTypeRef);
+                if ready_tx.send(Ok(RetainedRunLoop(rl))).is_ok() && !stopped_thread.load(Ordering::Acquire) {
+                    CFRunLoopRun();
+                }
+                exited_thread.store(true, Ordering::Release);
                 CGEventTapEnable(port, false);
+                CFRunLoopRemoveSource(rl, source, kCFRunLoopCommonModes);
                 CFMachPortInvalidate(port);
                 CFRelease(source);
                 CFRelease(port);
@@ -239,11 +286,27 @@ pub fn watch(spec: &HotkeySpec, sink: Sender<KeyInput>) -> Result<WatchHandle, W
         .map_err(|e| WatchError::Failed(e.to_string()))?;
     match ready_rx.recv_timeout(std::time::Duration::from_secs(5)) {
         Ok(Ok(rl)) => Ok(WatchHandle::new(move || {
-            // SAFETY: CFRunLoopStop is thread-safe; the run loop lives until its thread exits.
-            unsafe { CFRunLoopStop(rl.get()) }
+            stopped.store(true, Ordering::Release);
+            // Retry `CFRunLoopStop` if Drop ran in the microsecond before `CFRunLoopRun()` entered.
+            for _ in 0..200 {
+                // SAFETY: `rl` is retained until `RetainedRunLoop` drops after `join()`.
+                unsafe { CFRunLoopStop(rl.get()) };
+                if exited.load(Ordering::Acquire) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            let _ = join.join();
+            drop(rl);
         })),
-        Ok(Err(e)) => Err(e),
-        Err(_) => Err(WatchError::Failed("the key watcher didn't start".into())),
+        Ok(Err(e)) => {
+            let _ = join.join();
+            Err(e)
+        }
+        Err(_) => {
+            stopped.store(true, Ordering::Release);
+            Err(WatchError::Failed("the key watcher didn't start".into()))
+        }
     }
 }
 

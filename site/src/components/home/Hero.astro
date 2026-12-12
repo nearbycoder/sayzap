@@ -1,19 +1,13 @@
 ---
 import HeroDemo from './HeroDemo.astro';
 import { url } from '../../lib/url';
-import { LINKS, RELEASE, assetDownloadUrl } from '../../config';
+import { LINKS, RELEASE } from '../../config';
 import { APP_SCREENS, appScreenshot, hudDemo } from '../../lib/media';
+import { primaryDownloadsByOs } from '../../lib/downloads';
 
 const demo = hudDemo();
 const hasRealMedia = Boolean(demo.webm || demo.mp4 || APP_SCREENS.some((s) => appScreenshot(s).light));
-
-type OsId = 'macos' | 'windows' | 'linux';
-const primaryByOs = Object.fromEntries(
-  (['macos', 'windows', 'linux'] as OsId[]).map((os) => {
-    const a = RELEASE.assets.find((x) => x.os === os);
-    return [os, a ? { href: assetDownloadUrl(a.file), file: a.file } : null];
-  }),
-);
+const primaryByOs = primaryDownloadsByOs();
 ---
 
 <section class="hero" aria-labelledby="hero-title">
@@ -102,33 +96,21 @@ const primaryByOs = Object.fromEntries(
 
 <script>
   import '../../scripts/hero-demo';
+  import { detectDesktopOs, OS_NAMES, type OsId } from '../../lib/os';
+  import type { PrimaryDownload } from '../../lib/downloads';
 
   // Detect desktop OS to make the hero download button one-click on macOS, Windows or Linux.
-  type OsId = 'macos' | 'windows' | 'linux';
-  const LABELS: Record<OsId, string> = { macos: 'macOS', windows: 'Windows', linux: 'Linux' };
-  function detectOs(): OsId | null {
-    const nav = navigator as Navigator & { userAgentData?: { platform?: string; mobile?: boolean } };
-    const ua = navigator.userAgent.toLowerCase();
-    const p = (nav.userAgentData?.platform || navigator.platform || '').toLowerCase();
-    if (nav.userAgentData?.mobile || /android|iphone|ipad|ipod/.test(ua)) return null;
-    if (p.includes('mac') || ua.includes('macintosh')) return navigator.maxTouchPoints > 1 ? null : 'macos';
-    if (p.includes('win') || ua.includes('windows')) return 'windows';
-    if (ua.includes('cros')) return null;
-    if (p.includes('linux') || ua.includes('linux') || p.includes('x11')) return 'linux';
-    return null;
-  }
-
-  const os = detectOs();
+  const os = detectDesktopOs();
   const btn = document.querySelector<HTMLAnchorElement>('[data-hero-dl]');
   const label = document.querySelector<HTMLElement>('[data-hero-dl-label]');
   const note = document.querySelector<HTMLElement>('[data-hero-dl-note]');
   if (os && btn && label) {
     try {
-      const links = JSON.parse(btn.dataset.primaryLinks || '{}') as Record<OsId, { href: string; file: string } | null>;
+      const links = JSON.parse(btn.dataset.primaryLinks || '{}') as Record<OsId, PrimaryDownload | null>;
       const item = links[os];
       if (item) {
         btn.href = item.href;
-        label.textContent = `Download for ${LABELS[os]}`;
+        label.textContent = `Download for ${OS_NAMES[os]}`;
         if (note) note.textContent = `${item.file} · MIT`;
       }
     } catch {
@@ -181,23 +163,33 @@ const primaryByOs = Object.fromEntries(
     color: var(--text);
   }
   .hero__pulse {
+    position: relative;
     width: 9px;
     height: 9px;
     border-radius: 50%;
     background: var(--mint);
-    box-shadow: 0 0 0 0 rgb(46 230 166 / 0.65);
-    animation: mint-pulse 2.2s ease-out infinite;
     flex: none;
+  }
+  .hero__pulse::after {
+    content: '';
+    position: absolute;
+    inset: -9px;
+    border-radius: 50%;
+    background: rgb(46 230 166 / 0.55);
+    transform: scale(0.35);
+    opacity: 0;
+    animation: mint-pulse 2.2s ease-out infinite;
+    pointer-events: none;
   }
   @keyframes mint-pulse {
     0% {
-      box-shadow: 0 0 0 0 rgb(46 230 166 / 0.65);
+      transform: scale(0.35);
+      opacity: 0.75;
     }
-    70% {
-      box-shadow: 0 0 0 9px rgb(46 230 166 / 0);
-    }
+    70%,
     100% {
-      box-shadow: 0 0 0 0 rgb(46 230 166 / 0);
+      transform: scale(1);
+      opacity: 0;
     }
   }
   .hero__title {
@@ -343,7 +335,7 @@ const primaryByOs = Object.fromEntries(
   @media (prefers-reduced-motion: reduce) {
     .hero__bolt,
     .hero__caret,
-    .hero__pulse {
+    .hero__pulse::after {
       animation: none;
     }
   }

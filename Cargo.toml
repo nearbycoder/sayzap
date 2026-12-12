@@ -35,39 +35,32 @@ sayzap-whisper-sys = { path = "crates/sayzap-whisper-sys" }
 
 # Rune: pinned `dev` revision. Every Rune line below and in [patch.crates-io] must use the same
 # URL and rev (see Rune's README, "Depending on Rune"); `rune check` verifies it.
-rune = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
-rune-notify = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "0d44733ce9b0e345f991afca745373a445ff5479" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "0d44733ce9b0e345f991afca745373a445ff5479" }
 
-ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }
-sha2 = "0.10"
+ed25519-dalek = { version = "3", default-features = false, features = ["fast", "zeroize"] }
+sha2 = "0.11"
 hex = "0.4"
-rand_core = { version = "0.6", features = ["getrandom"] }
+base64 = "0.23"
+png = "0.18"
+getrandom = "0.4"
+ureq = { version = "3.6", default-features = false, features = ["rustls", "platform-verifier"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 anyhow = "1"
 log = "0.4"
-dirs = "6"
-parking_lot = "0.12"
+dirs = "7"
 crossbeam-channel = "0.5"
-time = { version = "0.3", features = ["local-offset", "formatting", "macros"] }
-url = "2"
-percent-encoding = "2"
 
 [patch.crates-io]
 # Cargo does not inherit [patch.crates-io] from dependencies; these mirror Rune's own list at
-# the same rev (Rune's root Cargo.toml). `accesskit_unix` joined the list after the CLI's
-# template was written, so it is added here by hand.
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
-accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "869cddffb6636681b4fca9112638825cf7f3cc1b" }
+# the same rev (Rune's root Cargo.toml).
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "0d44733ce9b0e345f991afca745373a445ff5479" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "0d44733ce9b0e345f991afca745373a445ff5479" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "0d44733ce9b0e345f991afca745373a445ff5479" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "0d44733ce9b0e345f991afca745373a445ff5479" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "0d44733ce9b0e345f991afca745373a445ff5479" }
 
 [profile.release]
 opt-level = 3

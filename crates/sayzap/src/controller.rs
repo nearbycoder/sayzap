@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
-use crossbeam_channel::{Receiver, Sender, select, tick};
+use crossbeam_channel::{Receiver, Sender, after, select};
 use rune::{AppHandle, LiveText, OverlayHandle};
 use sayzap_core::cleanup::{self, TidyOptions};
 use sayzap_core::engine::{EngineClient, EngineWriter};
@@ -29,10 +29,16 @@ use crate::hud::{Hud, Phase, Waveform};
 use crate::state::{Cmd, DownloadView, EngineStatus, LastResult, MicState, Snapshot, Ui, UpdateView};
 use crate::tray::TraySlot;
 
+pub enum DownloadOutcome {
+    Done,
+    Cancelled,
+    Failed(String),
+}
+
 pub enum Msg {
     Engine(Event),
     DownloadProgress(String, u64, u64),
-    DownloadDone(String, Result<(), String>),
+    DownloadDone(String, DownloadOutcome),
     Inserted { id: u64, result: Result<Inserted, InsertError>, text: String },
     MicError(String),
     MicPermission(MicState),
@@ -43,6 +49,7 @@ pub enum Msg {
 struct Active {
     id: u64,
     started: Instant,
+    last_elapsed_secs: Option<u64>,
     app: Option<AppInfo>,
     style: Style,
 }
@@ -84,7 +91,7 @@ pub struct Controller {
     capture: Option<Capture>,
     capture_since: Option<Instant>,
     stream_to: Arc<AtomicU64>,
-    prebuffer: Arc<Mutex<Vec<f32>>>,
+    prebuffer: Arc<Mutex<VecDeque<f32>>>,
     hold: HoldMachine,
     toggle: Toggle,
     watch: Option<sayzap_platform::keys::WatchHandle>,
@@ -96,6 +103,8 @@ pub struct Controller {
     history: History,
     downloads: HashMap<String, (Arc<AtomicBool>, DownloadView)>,
     installed: Vec<String>,
+    loading_stt: Option<String>,
+    loading_llm: Option<String>,
     wave: Arc<Waveform>,
     elapsed: LiveText,
     hud_hide_at: Option<Instant>,
@@ -113,6 +122,7 @@ pub struct Controller {
     last_update_check: Option<Instant>,
     bench: Option<String>,
     mic_devices: Vec<String>,
+    session_name: String,
     resources: std::path::PathBuf,
     /// (raw transcript, style) for the dictation being inserted, for its history entry.
     pending_history: Option<(String, Style)>,
@@ -140,8 +150,10 @@ impl Controller {
                 let now = Utc::now();
                 paths.cleanup_legacy_beta_files();
                 let mut history = History::load(&paths.history_file());
-                if let Some(days) = settings.history_retention_days {
-                    let _ = history.prune(days, now);
+                if let Some(days) = settings.history_retention_days
+                    && let Err(e) = history.prune(days, now)
+                {
+                    log::warn!("couldn't prune history: {e}");
                 }
                 let machine = Machine {
                     ram_mb: sayzap_platform::sysinfo::total_ram_mb(),
@@ -165,7 +177,7 @@ impl Controller {
                     capture: None,
                     capture_since: None,
                     stream_to: Arc::new(AtomicU64::new(0)),
-                    prebuffer: Arc::new(Mutex::new(Vec::new())),
+                    prebuffer: Arc::new(Mutex::new(VecDeque::with_capacity(24_000))),
                     hold: HoldMachine::for_modifier(true),
                     toggle: Toggle::default(),
                     watch: None,
@@ -177,6 +189,8 @@ impl Controller {
                     history,
                     downloads: HashMap::new(),
                     installed: Vec::new(),
+                    loading_stt: None,
+                    loading_llm: None,
                     wave,
                     elapsed,
                     hud_hide_at: None,
@@ -194,6 +208,7 @@ impl Controller {
                     last_update_check: None,
                     bench: None,
                     mic_devices: Vec::new(),
+                    session_name: format!("{:?}", sayzap_platform::session()),
                     resources: resources_dir(),
                     pending_history: None,
                 };
@@ -214,8 +229,8 @@ impl Controller {
         }
         self.push();
         self.push_history();
-        let ticker = tick(Duration::from_millis(30));
         loop {
+            let tick_dur = if self.needs_fast_tick() { Duration::from_millis(30) } else { Duration::from_millis(1000) };
             select! {
                 recv(cmd_rx) -> m => match m {
                     Ok(Cmd::Quit) | Err(_) => break,
@@ -223,13 +238,23 @@ impl Controller {
                 },
                 recv(key_rx) -> m => if let Ok(k) = m { self.on_key(k) },
                 recv(rx) -> m => if let Ok(m) = m { self.on_msg(m) },
-                recv(ticker) -> _ => self.on_tick(),
+                recv(after(tick_dur)) -> _ => self.on_tick(),
             }
         }
         self.capture = None;
         if let Some(mut e) = self.engine.take() {
             e.shutdown();
         }
+    }
+
+    fn needs_fast_tick(&self) -> bool {
+        self.hold.needs_tick()
+            || self.session.is_some()
+            || self.capture_since.is_some()
+            || self.finishing.is_some()
+            || self.rewrite.is_some()
+            || self.hud_hide_at.is_some()
+            || self.engine_restart_at.is_some()
     }
 
     // ------------------------------------------------------------------ snapshots
@@ -257,7 +282,7 @@ impl Controller {
             update_status: self.update_status.clone(),
             mic_devices: self.mic_devices.clone(),
             bench: self.bench.clone(),
-            session: format!("{:?}", sayzap_platform::session()),
+            session: self.session_name.clone(),
         }
     }
 
@@ -267,7 +292,13 @@ impl Controller {
             crate::tray::refresh(tray, &snap, &self.settings);
         }
         if let Some(ui) = &self.ports.ui {
-            ui.update(move |ui, _| ui.snap = snap);
+            ui.update_if(move |ui, _| {
+                if ui.snap == snap {
+                    return false;
+                }
+                ui.snap = snap;
+                true
+            });
         }
     }
 
@@ -322,11 +353,16 @@ impl Controller {
             }
             Cmd::DeleteModel(id) => self.delete_model(&id),
             Cmd::HistoryDelete(id) => {
-                let _ = self.history.delete(id);
+                if let Err(e) = self.history.delete(id) {
+                    log::warn!("couldn't delete history entry {id}: {e}");
+                }
                 self.push();
+                self.push_history();
             }
             Cmd::HistoryClear => {
-                let _ = self.history.clear();
+                if let Err(e) = self.history.clear() {
+                    log::warn!("couldn't clear history: {e}");
+                }
                 self.push();
                 self.push_history();
             }
@@ -383,34 +419,43 @@ impl Controller {
         if old.ptt_hotkey != self.settings.ptt_hotkey || old.double_tap_lock != self.settings.double_tap_lock {
             self.restart_watcher();
         }
-        if old.launch_at_login != self.settings.launch_at_login && installed_build() {
-            if let Err(e) = sayzap_platform::set_launch_at_login(self.settings.launch_at_login) {
-                log::warn!("launch at login: {e}");
-            }
+        if old.launch_at_login != self.settings.launch_at_login
+            && installed_build()
+            && let Err(e) = sayzap_platform::set_launch_at_login(self.settings.launch_at_login)
+        {
+            log::warn!("launch at login: {e}");
         }
         if old.gpu != self.settings.gpu {
             self.estat.stt = None;
             self.estat.llm = None;
+            self.loading_stt = None;
+            self.loading_llm = None;
+            self.estat.loading.clear();
         }
         if old.stt_model != self.settings.stt_model || old.llm_model != self.settings.llm_model || old.ai_cleanup != self.settings.ai_cleanup || old.gpu != self.settings.gpu {
-            if !self.settings.ai_cleanup && self.estat.llm.is_some() {
+            if !self.settings.ai_cleanup && (self.estat.llm.is_some() || self.loading_llm.is_some()) {
                 if let Some(e) = &self.engine {
                     let _ = e.send(&Request::Unload { model: ModelKind::Llm });
                 }
                 self.estat.llm = None;
+                if let Some(id) = self.loading_llm.take() {
+                    self.estat.loading.retain(|m| *m != id);
+                }
             }
             self.load_models();
         }
-        if old.hud_position != self.settings.hud_position {
-            if let Some(h) = &self.ports.hud {
-                h.place(hud_edge(&self.settings), 72.0);
-            }
+        if old.hud_position != self.settings.hud_position
+            && let Some(h) = &self.ports.hud
+        {
+            h.place(hud_edge(&self.settings), 72.0);
         }
-        if old.history_retention_days != self.settings.history_retention_days {
-            if let Some(d) = self.settings.history_retention_days {
-                let _ = self.history.prune(d, Utc::now());
-                self.push_history();
+        if old.history_retention_days != self.settings.history_retention_days
+            && let Some(d) = self.settings.history_retention_days
+        {
+            if let Err(e) = self.history.prune(d, Utc::now()) {
+                log::warn!("couldn't prune history: {e}");
             }
+            self.push_history();
         }
         self.push();
     }
@@ -484,18 +529,20 @@ impl Controller {
         let writer = self.writer.clone();
         let wave = Arc::clone(&self.wave);
         match Capture::start(self.settings.mic_device.as_deref(), move |samples, level| {
-            wave.push(level);
             let id = stream_to.load(Ordering::Acquire);
             if id == 0 {
                 let mut pb = prebuffer.lock().unwrap_or_else(|e| e.into_inner());
-                pb.extend_from_slice(samples);
-                // Keep at most ~1.5 s of pre-roll.
+                pb.extend(samples.iter().copied());
+                // Keep at most ~1.5 s of pre-roll with O(1) front eviction.
                 if pb.len() > 24_000 {
                     let drop = pb.len() - 24_000;
                     pb.drain(..drop);
                 }
-            } else if let Some(w) = &writer {
-                let _ = w.audio(id, samples);
+            } else {
+                wave.push(level);
+                if let Some(w) = &writer {
+                    let _ = w.audio(id, samples);
+                }
             }
         }) {
             Ok(c) => {
@@ -550,20 +597,25 @@ impl Controller {
                 return;
             }
         }
-        let app = sayzap_platform::focused_app().filter(|a| a.pid != Some(std::process::id()) || true);
+        // Keep focused app even when it is Sayzap itself so dictating into the practice sandbox works.
+        let app = sayzap_platform::focused_app();
         let (style, _) = styles::style_for(app.as_ref(), &self.settings.app_rules, self.settings.default_style);
         let id = self.next_id;
         self.next_id += 1;
         let language = (self.settings.language != "auto").then(|| self.settings.language.clone());
         if let Some(w) = &self.writer {
             let _ = w.send(&Request::SessionStart { id, language, prompt: self.settings.whisper_prompt(), partials: self.settings.live_preview, accuracy: self.settings.accuracy });
-            let pre: Vec<f32> = std::mem::take(&mut *self.prebuffer.lock().unwrap_or_else(|e| e.into_inner()));
-            if !pre.is_empty() {
-                let _ = w.audio(id, &pre);
+            let pre = std::mem::take(&mut *self.prebuffer.lock().unwrap_or_else(|e| e.into_inner()));
+            let (head, tail) = pre.as_slices();
+            if !head.is_empty() {
+                let _ = w.audio(id, head);
+            }
+            if !tail.is_empty() {
+                let _ = w.audio(id, tail);
             }
         }
         self.stream_to.store(id, Ordering::Release);
-        self.session = Some(Active { id, started: Instant::now(), app, style });
+        self.session = Some(Active { id, started: Instant::now(), last_elapsed_secs: Some(0), app, style });
         if self.settings.sounds {
             sound::play(Cue::Start);
         }
@@ -600,10 +652,10 @@ impl Controller {
     }
 
     fn cancel(&mut self) {
-        if let Some(s) = self.session.take() {
-            if let Some(w) = &self.writer {
-                let _ = w.send(&Request::SessionCancel { id: s.id });
-            }
+        if let Some(s) = self.session.take()
+            && let Some(w) = &self.writer
+        {
+            let _ = w.send(&Request::SessionCancel { id: s.id });
         }
         self.finishing = None;
         self.rewrite = None;
@@ -626,21 +678,16 @@ impl Controller {
             self.engine_starts.pop_front();
         }
         let log = self.paths.logs.join("engine.log");
-        match EngineClient::spawn(&exe, Some(&log), || {}) {
-            Ok(mut client) => {
+        if std::fs::metadata(&log).map(|m| m.len() > 2 * 1024 * 1024).unwrap_or(false) {
+            let _ = std::fs::rename(&log, self.paths.logs.join("engine.1.log"));
+        }
+        let tx = self.tx.clone();
+        match EngineClient::spawn_with_handler(&exe, Some(&log), move |ev| tx.send(Msg::Engine(ev)).is_ok()) {
+            Ok(client) => {
                 self.writer = Some(client.writer());
                 self.estat = EngineStatus { running: true, ..Default::default() };
-                // Forward the engine's events into our queue.
-                let (_unused_tx, dummy) = std::sync::mpsc::channel();
-                let events = std::mem::replace(&mut client.events, dummy);
-                let tx = self.tx.clone();
-                let _ = std::thread::Builder::new().name("engine-forward".into()).spawn(move || {
-                    while let Ok(ev) = events.recv() {
-                        if tx.send(Msg::Engine(ev)).is_err() {
-                            break;
-                        }
-                    }
-                });
+                self.loading_stt = None;
+                self.loading_llm = None;
                 self.engine = Some(client);
             }
             Err(e) => {
@@ -688,12 +735,25 @@ impl Controller {
                 log::info!("loaded {model:?} in {ms} ms: {info} (gpu {gpu})");
                 match model {
                     ModelKind::Stt => {
-                        self.estat.stt = Some(self.settings.stt_model.clone());
-                        self.estat.loading.retain(|m| *m != self.settings.stt_model);
+                        let id = self.loading_stt.take().unwrap_or_else(|| self.settings.stt_model.clone());
+                        self.estat.loading.retain(|m| *m != id);
+                        self.estat.stt = Some(id.clone());
+                        if id != self.settings.stt_model {
+                            self.load_models();
+                        }
                     }
                     ModelKind::Llm => {
-                        self.estat.llm = Some(self.settings.llm_model.clone());
-                        self.estat.loading.retain(|m| *m != self.settings.llm_model);
+                        let id = self.loading_llm.take().unwrap_or_else(|| self.settings.llm_model.clone());
+                        self.estat.loading.retain(|m| *m != id);
+                        self.estat.llm = Some(id.clone());
+                        if !self.settings.ai_cleanup {
+                            if let Some(e) = &self.engine {
+                                let _ = e.send(&Request::Unload { model: ModelKind::Llm });
+                            }
+                            self.estat.llm = None;
+                        } else if id != self.settings.llm_model {
+                            self.load_models();
+                        }
                     }
                     ModelKind::Vad => self.estat.vad = true,
                 }
@@ -706,12 +766,19 @@ impl Controller {
             Event::Partial { id, text, .. } => {
                 if self.session.as_ref().is_some_and(|s| s.id == id) {
                     let shown = cleanup::tidy(&text, &TidyOptions { spoken_commands: false, ..Default::default() });
-                    let tail: String = {
-                        let chars: Vec<char> = shown.chars().collect();
-                        chars[chars.len().saturating_sub(90)..].iter().collect()
-                    };
-                    self.hud(move |h| h.partial = tail, false, None);
+                    let start = shown.char_indices().rev().nth(89).map(|(i, _)| i).unwrap_or(0);
+                    let tail = shown[start..].to_string();
+                    if let Some(h) = &self.ports.hud {
+                        h.update_if(move |hud, _| {
+                            if hud.partial == tail {
+                                return false;
+                            }
+                            hud.partial = tail;
+                            true
+                        });
+                    }
                 }
+                return;
             }
             Event::Final { id, text, language, speech, decode_ms, .. } => {
                 let Some(f) = self.finishing.as_ref().filter(|f| f.id == id) else { return };
@@ -766,6 +833,8 @@ impl Controller {
                     let was_loading_gpu = !self.estat.loading.is_empty() && !self.force_cpu && self.settings.gpu == GpuMode::Auto;
                     self.engine = None;
                     self.writer = None;
+                    self.loading_stt = None;
+                    self.loading_llm = None;
                     self.estat = EngineStatus { error: Some("The speech engine stopped; restarting…".into()), ..Default::default() };
                     if was_loading_gpu {
                         log::warn!("engine died while loading on the GPU; retrying on the CPU");
@@ -791,9 +860,11 @@ impl Controller {
                 } else {
                     self.estat.error = Some(message);
                     self.estat.loading.clear();
+                    self.loading_stt = None;
+                    self.loading_llm = None;
                 }
             }
-            Event::Log { .. } => {}
+            Event::Log { .. } => return,
         }
         self.push();
     }
@@ -815,19 +886,24 @@ impl Controller {
         }
         let dir = self.paths.models_dir();
         let use_gpu = self.settings.gpu == GpuMode::Auto && !self.force_cpu;
-        if let Some(spec) = models::get(&self.settings.stt_model) {
-            if models::is_installed(spec, &dir) && self.estat.stt.as_deref() != Some(spec.id) && !self.estat.loading.iter().any(|m| m == spec.id) {
-                self.estat.loading.push(spec.id.into());
-                let _ = w.send(&Request::LoadStt { path: models::path_of(spec, &dir).display().to_string(), use_gpu, flash_attn: use_gpu });
-            }
+        if let Some(spec) = models::get(&self.settings.stt_model)
+            && models::is_installed(spec, &dir)
+            && self.estat.stt.as_deref() != Some(spec.id)
+            && self.loading_stt.is_none()
+        {
+            self.loading_stt = Some(spec.id.into());
+            self.estat.loading.push(spec.id.into());
+            let _ = w.send(&Request::LoadStt { path: models::path_of(spec, &dir).display().to_string(), use_gpu, flash_attn: use_gpu });
         }
-        if self.settings.ai_cleanup {
-            if let Some(spec) = models::get(&self.settings.llm_model) {
-                if models::is_installed(spec, &dir) && self.estat.llm.as_deref() != Some(spec.id) && !self.estat.loading.iter().any(|m| m == spec.id) {
-                    self.estat.loading.push(spec.id.into());
-                    let _ = w.send(&Request::LoadLlm { path: models::path_of(spec, &dir).display().to_string(), use_gpu, n_ctx: 4096, format: ChatFormat::ChatmlNoThink });
-                }
-            }
+        if self.settings.ai_cleanup
+            && let Some(spec) = models::get(&self.settings.llm_model)
+            && models::is_installed(spec, &dir)
+            && self.estat.llm.as_deref() != Some(spec.id)
+            && self.loading_llm.is_none()
+        {
+            self.loading_llm = Some(spec.id.into());
+            self.estat.loading.push(spec.id.into());
+            let _ = w.send(&Request::LoadLlm { path: models::path_of(spec, &dir).display().to_string(), use_gpu, n_ctx: 4096, format: ChatFormat::ChatmlNoThink });
         }
     }
 
@@ -880,7 +956,9 @@ impl Controller {
         let now = Utc::now();
         if self.settings.history_enabled {
             let entry = history::entry(&text, &raw, f.app.as_ref().map(|a| if a.name.is_empty() { a.id.clone() } else { a.name.clone() }), style, f.language.clone(), f.audio_ms, inserted, now);
-            let _ = self.history.add(entry);
+            if let Err(e) = self.history.add(entry) {
+                log::warn!("couldn't save history entry: {e}");
+            }
             self.push_history();
         }
         self.last = Some(LastResult { text, app: f.app.map(|a| a.name), style, inserted, ms: f.released.elapsed().as_millis() as u64 });
@@ -914,7 +992,7 @@ impl Controller {
 
     fn download(&mut self, id: &str) {
         let Some(spec) = models::get(id) else { return };
-        if self.downloads.contains_key(id) || models::is_installed(spec, &self.paths.models_dir()) {
+        if self.downloads.get(id).is_some_and(|(_, d)| d.error.is_none()) || models::is_installed(spec, &self.paths.models_dir()) {
             return;
         }
         let cancel = Arc::new(AtomicBool::new(false));
@@ -926,13 +1004,17 @@ impl Controller {
             .name(format!("download-{id}"))
             .spawn(move || {
                 let mut last = Instant::now();
-                let result = models::download(spec, &dir, &cancel, |done, total| {
+                let outcome = match models::download(spec, &dir, &cancel, |done, total| {
                     if last.elapsed() > Duration::from_millis(150) || done == total {
                         last = Instant::now();
                         let _ = tx.send(Msg::DownloadProgress(id.clone(), done, total));
                     }
-                });
-                let _ = tx.send(Msg::DownloadDone(id.clone(), result.map(|_| ()).map_err(|e| e.to_string())));
+                }) {
+                    Ok(_) => DownloadOutcome::Done,
+                    Err(models::DownloadError::Cancelled) => DownloadOutcome::Cancelled,
+                    Err(e) => DownloadOutcome::Failed(e.to_string()),
+                };
+                let _ = tx.send(Msg::DownloadDone(id.clone(), outcome));
             })
             .ok();
         self.push();
@@ -940,18 +1022,31 @@ impl Controller {
 
     fn delete_model(&mut self, id: &str) {
         let Some(spec) = models::get(id) else { return };
+        let mut unloaded = false;
         if let Some(w) = &self.writer {
-            if self.estat.stt.as_deref() == Some(id) {
+            if self.estat.stt.as_deref() == Some(id) || self.loading_stt.as_deref() == Some(id) {
                 let _ = w.send(&Request::Unload { model: ModelKind::Stt });
                 self.estat.stt = None;
+                if self.loading_stt.as_deref() == Some(id) {
+                    self.loading_stt = None;
+                }
+                self.estat.loading.retain(|m| m != id);
+                unloaded = true;
             }
-            if self.estat.llm.as_deref() == Some(id) {
+            if self.estat.llm.as_deref() == Some(id) || self.loading_llm.as_deref() == Some(id) {
                 let _ = w.send(&Request::Unload { model: ModelKind::Llm });
                 self.estat.llm = None;
+                if self.loading_llm.as_deref() == Some(id) {
+                    self.loading_llm = None;
+                }
+                self.estat.loading.retain(|m| m != id);
+                unloaded = true;
             }
         }
-        // Give the engine a moment to close the file (Windows refuses to delete open files).
-        std::thread::sleep(Duration::from_millis(150));
+        if unloaded {
+            // Give the engine a moment to close the file (Windows refuses to delete open files).
+            std::thread::sleep(Duration::from_millis(150));
+        }
         if let Err(e) = models::remove(spec, &self.paths.models_dir()) {
             log::warn!("couldn't delete {id}: {e}");
         }
@@ -1003,7 +1098,15 @@ impl Controller {
     // ------------------------------------------------------------------ misc
 
     fn check_permissions(&mut self, force: bool) {
-        if !force && self.last_perm_check.elapsed() < Duration::from_secs(1) {
+        if !force && !cfg!(target_os = "macos") {
+            return;
+        }
+        let interval = if !self.accessibility || self.mic != MicState::Granted {
+            Duration::from_secs(1)
+        } else {
+            Duration::from_secs(5)
+        };
+        if !force && self.last_perm_check.elapsed() < interval {
             return;
         }
         self.last_perm_check = Instant::now();
@@ -1024,50 +1127,68 @@ impl Controller {
     }
 
     fn on_tick(&mut self) {
-        let t = now_ms();
-        if let Some(action) = self.hold.feed(Input::Tick(t)) {
-            self.on_action(action);
+        if self.hold.needs_tick() {
+            let t = now_ms();
+            if let Some(action) = self.hold.feed(Input::Tick(t)) {
+                self.on_action(action);
+            }
         }
         // Close a pre-roll that didn't become a dictation.
-        if self.session.is_none() && !self.hold.is_active() {
-            if let Some(since) = self.capture_since {
-                if since.elapsed() > Duration::from_millis(700) {
-                    self.stop_capture();
-                }
+        if self.session.is_none()
+            && !self.hold.is_active()
+            && let Some(since) = self.capture_since
+            && since.elapsed() > Duration::from_millis(700)
+        {
+            self.stop_capture();
+        }
+        let mut too_long = false;
+        if let Some(s) = self.session.as_mut() {
+            let elapsed = s.started.elapsed();
+            let secs = elapsed.as_secs();
+            if s.last_elapsed_secs != Some(secs) {
+                s.last_elapsed_secs = Some(secs);
+                self.elapsed.set(format!("{}:{:02}", secs / 60, secs % 60));
+            }
+            too_long = elapsed > Duration::from_secs(600);
+        }
+        if too_long {
+            self.end();
+        }
+        if let Some(r) = &self.rewrite
+            && Instant::now() > r.deadline
+        {
+            let r = self.rewrite.take().expect("rewrite");
+            log::warn!("rewrite timed out; using the rule-based text");
+            self.deliver(r.id, r.tidied, r.raw, r.language);
+        }
+        if let Some(f) = &self.finishing
+            && f.released.elapsed() > Duration::from_secs(45)
+            && self.rewrite.is_none()
+        {
+            self.finishing = None;
+            self.hud_error("Transcription took too long — try a shorter clip.");
+        }
+        if let Some(at) = self.hud_hide_at
+            && Instant::now() >= at
+            && self.session.is_none()
+            && self.finishing.is_none()
+        {
+            self.hud_hide_at = None;
+            if let Some(h) = &self.ports.hud {
+                h.hide();
+                h.update_if(|h, _| {
+                    if h.phase == Phase::Hidden {
+                        return false;
+                    }
+                    h.phase = Phase::Hidden;
+                    true
+                });
             }
         }
-        if let Some((secs, too_long)) = self.session.as_ref().map(|s| (s.started.elapsed().as_secs(), s.started.elapsed() > Duration::from_secs(600))) {
-            self.elapsed.set(format!("{}:{:02}", secs / 60, secs % 60));
-            if too_long {
-                self.end();
-            }
-        }
-        if let Some(r) = &self.rewrite {
-            if Instant::now() > r.deadline {
-                let r = self.rewrite.take().expect("rewrite");
-                log::warn!("rewrite timed out; using the rule-based text");
-                self.deliver(r.id, r.tidied, r.raw, r.language);
-            }
-        }
-        if let Some(f) = &self.finishing {
-            if f.released.elapsed() > Duration::from_secs(45) && self.rewrite.is_none() {
-                self.finishing = None;
-                self.hud_error("Transcription took too long — try a shorter clip.");
-            }
-        }
-        if let Some(at) = self.hud_hide_at {
-            if Instant::now() >= at && self.session.is_none() && self.finishing.is_none() {
-                self.hud_hide_at = None;
-                if let Some(h) = &self.ports.hud {
-                    h.hide();
-                    h.update(|h, _| h.phase = Phase::Hidden);
-                }
-            }
-        }
-        if let Some(at) = self.engine_restart_at {
-            if Instant::now() >= at {
-                self.start_engine();
-            }
+        if let Some(at) = self.engine_restart_at
+            && Instant::now() >= at
+        {
+            self.start_engine();
         }
         self.check_permissions(false);
         if self.settings.check_updates && self.last_update_check.is_none_or(|t| t.elapsed() > Duration::from_secs(24 * 3600)) {
@@ -1088,9 +1209,9 @@ impl Controller {
                 }
                 self.push();
             }
-            Msg::DownloadDone(id, result) => {
-                match result {
-                    Ok(()) => {
+            Msg::DownloadDone(id, outcome) => {
+                match outcome {
+                    DownloadOutcome::Done => {
                         self.downloads.remove(&id);
                         self.refresh_installed();
                         if id == "silero-vad" {
@@ -1098,10 +1219,10 @@ impl Controller {
                         }
                         self.load_models();
                     }
-                    Err(e) if e.contains("cancelled") => {
+                    DownloadOutcome::Cancelled => {
                         self.downloads.remove(&id);
                     }
-                    Err(e) => {
+                    DownloadOutcome::Failed(e) => {
                         if let Some((_, d)) = self.downloads.get_mut(&id) {
                             d.error = Some(e);
                         }
@@ -1200,34 +1321,55 @@ pub fn open_path(path: &std::path::Path) {
 /// manifest before handing it to the OS.
 fn download_verified(url: &str, sha256: &str) -> Result<std::path::PathBuf, String> {
     use sha2::{Digest, Sha256};
-    use std::io::{Read, Write};
+    use std::io::{BufWriter, Read, Write};
     if !url.starts_with("https://") {
         return Err("refusing a non-HTTPS update URL".into());
     }
-    let name = url.rsplit('/').next().unwrap_or("Sayzap-update").to_string();
+    let raw_name = url.split(['?', '#']).next().unwrap_or(url).rsplit('/').next().unwrap_or("");
+    let name = if raw_name.is_empty() || raw_name == "." || raw_name == ".." || raw_name.contains(['/', '\\', '\0']) {
+        "Sayzap-update"
+    } else {
+        raw_name
+    };
     let dir = dirs::download_dir().unwrap_or_else(std::env::temp_dir);
-    let dest = dir.join(&name);
-    let agent: ureq::Agent = ureq::Agent::config_builder().user_agent(concat!("Sayzap/", env!("CARGO_PKG_VERSION"), " (updater)")).build().into();
+    let dest = dir.join(name);
+    let tmp = dir.join(format!("{name}.part"));
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .user_agent(concat!("Sayzap/", env!("CARGO_PKG_VERSION"), " (updater)"))
+        .timeout_connect(Some(Duration::from_secs(15)))
+        .timeout_recv_response(Some(Duration::from_secs(30)))
+        .timeout_per_read(Some(Duration::from_secs(30)))
+        .build()
+        .into();
     let resp = agent.get(url).call().map_err(|e| e.to_string())?;
     let mut reader = resp.into_body().into_reader();
-    let tmp = dest.with_extension("part");
-    let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
     let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 1 << 16];
-    loop {
-        let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
-        if n == 0 {
-            break;
+    let copy_res = (|| -> Result<(), String> {
+        let mut writer = BufWriter::with_capacity(256 * 1024, std::fs::File::create(&tmp).map_err(|e| e.to_string())?);
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+            writer.write_all(&buf[..n]).map_err(|e| e.to_string())?;
         }
-        hasher.update(&buf[..n]);
-        file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        let file = writer.into_inner().map_err(|e| e.into_error().to_string())?;
+        file.sync_all().map_err(|e| e.to_string())
+    })();
+    if let Err(e) = copy_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
     }
-    drop(file);
     if hex::encode(hasher.finalize()) != sha256.to_lowercase() {
         let _ = std::fs::remove_file(&tmp);
         return Err("the download didn't match the signed checksum".into());
     }
-    std::fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
+    if let Err(e) = std::fs::rename(&tmp, &dest) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
     Ok(dest)
 }
 

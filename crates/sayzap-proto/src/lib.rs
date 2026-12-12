@@ -144,49 +144,89 @@ pub enum Frame {
 }
 
 pub fn write_json<W: Write, T: Serialize>(w: &mut W, msg: &T) -> io::Result<()> {
-    let body = serde_json::to_vec(msg).map_err(io::Error::other)?;
-    let len = (body.len() + 1) as u32;
-    w.write_all(&len.to_le_bytes())?;
-    w.write_all(&[KIND_JSON])?;
-    w.write_all(&body)?;
+    // Reserve 5 bytes upfront (u32 len + u8 kind) so header and payload serialize into one buffer
+    // and go out in a single write syscall.
+    let mut buf = Vec::with_capacity(128);
+    buf.extend_from_slice(&[0u8; 5]);
+    serde_json::to_writer(&mut buf, msg).map_err(io::Error::other)?;
+    let frame_len = buf.len() - 4;
+    if frame_len > MAX_FRAME {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("json frame too large: {frame_len}")));
+    }
+    buf[..4].copy_from_slice(&(frame_len as u32).to_le_bytes());
+    buf[4] = KIND_JSON;
+    w.write_all(&buf)?;
     w.flush()
 }
 
 pub fn write_audio<W: Write>(w: &mut W, session: u64, samples: &[f32]) -> io::Result<()> {
-    let len = (1 + 8 + samples.len() * 4) as u32;
-    let mut buf = Vec::with_capacity(4 + len as usize);
-    buf.extend_from_slice(&len.to_le_bytes());
-    buf.push(KIND_AUDIO);
-    buf.extend_from_slice(&session.to_le_bytes());
-    for s in samples {
-        buf.extend_from_slice(&s.to_le_bytes());
+    let payload_bytes = samples.len().checked_mul(4).and_then(|n| n.checked_add(9)).ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidInput, "audio frame length overflow")
+    })?;
+    if payload_bytes > MAX_FRAME {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("audio frame too large: {payload_bytes}")));
     }
-    w.write_all(&buf)?;
+    let mut header = [0u8; 13];
+    header[..4].copy_from_slice(&(payload_bytes as u32).to_le_bytes());
+    header[4] = KIND_AUDIO;
+    header[5..13].copy_from_slice(&session.to_le_bytes());
+    // Use a stack buffer for typical 20 ms chunks (320 samples = 1,280 B) to avoid per-frame
+    // heap allocations on the audio path, falling back to a chunked stack buffer for larger slices.
+    const STACK_SAMPLES: usize = 512;
+    if samples.len() <= STACK_SAMPLES {
+        let mut stack = [0u8; 13 + STACK_SAMPLES * 4];
+        stack[..13].copy_from_slice(&header);
+        for (dst, s) in stack[13..13 + samples.len() * 4].as_chunks_mut::<4>().0.iter_mut().zip(samples) {
+            *dst = s.to_le_bytes();
+        }
+        w.write_all(&stack[..13 + samples.len() * 4])?;
+    } else {
+        let mut buf = Vec::with_capacity(4 + payload_bytes);
+        buf.extend_from_slice(&header);
+        for s in samples {
+            buf.extend_from_slice(&s.to_le_bytes());
+        }
+        w.write_all(&buf)?;
+    }
     w.flush()
 }
 
 /// Reads one frame; `Ok(None)` on a clean EOF.
 pub fn read_frame<R: Read>(r: &mut R) -> io::Result<Option<Frame>> {
-    let mut len = [0u8; 4];
-    match r.read_exact(&mut len) {
+    let mut header = [0u8; 4];
+    match r.read_exact(&mut header) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
         Err(e) => return Err(e),
     }
-    let len = u32::from_le_bytes(len) as usize;
+    let len = u32::from_le_bytes(header) as usize;
     if len == 0 || len > MAX_FRAME {
         return Err(io::Error::new(io::ErrorKind::InvalidData, format!("bad frame length {len}")));
     }
-    let mut body = vec![0u8; len];
-    r.read_exact(&mut body)?;
-    match body[0] {
-        KIND_JSON => Ok(Some(Frame::Json(body[1..].to_vec()))),
+    let mut kind = [0u8; 1];
+    r.read_exact(&mut kind)?;
+    let payload_len = len - 1;
+    match kind[0] {
+        KIND_JSON => {
+            let mut body = vec![0u8; payload_len];
+            r.read_exact(&mut body)?;
+            Ok(Some(Frame::Json(body)))
+        }
         KIND_AUDIO => {
-            if body.len() < 9 || (body.len() - 9) % 4 != 0 {
+            if payload_len < 8 || !(payload_len - 8).is_multiple_of(4) {
                 return Err(io::Error::new(io::ErrorKind::InvalidData, "bad audio frame"));
             }
-            let session = u64::from_le_bytes(body[1..9].try_into().unwrap());
-            let samples = body[9..].chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect();
+            let mut sess = [0u8; 8];
+            r.read_exact(&mut sess)?;
+            let session = u64::from_le_bytes(sess);
+            let sample_bytes = payload_len - 8;
+            let sample_count = sample_bytes / 4;
+            let mut raw = vec![0u8; sample_bytes];
+            r.read_exact(&mut raw)?;
+            let mut samples = Vec::with_capacity(sample_count);
+            for chunk in raw.as_chunks::<4>().0 {
+                samples.push(f32::from_le_bytes(*chunk));
+            }
             Ok(Some(Frame::Audio { session, samples }))
         }
         k => Err(io::Error::new(io::ErrorKind::InvalidData, format!("unknown frame kind {k}"))),

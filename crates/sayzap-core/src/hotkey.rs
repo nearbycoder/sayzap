@@ -70,6 +70,12 @@ impl HoldMachine {
         matches!(self.state, State::Holding { .. } | State::Locked | State::LockingHeld)
     }
 
+    /// True when the machine has a pending time-based transition (hold threshold or double-tap
+    /// window) and needs periodic `Input::Tick` events.
+    pub fn needs_tick(&self) -> bool {
+        matches!(self.state, State::Pressed { .. } | State::TapReleased { .. })
+    }
+
     /// Forces the machine idle (e.g. a session ended for another reason).
     pub fn reset(&mut self) {
         self.state = State::Idle;

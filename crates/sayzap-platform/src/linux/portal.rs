@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use zbus::blocking::{Connection, Proxy};
+use zbus::proxy::CacheProperties;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
 const DEST: &str = "org.freedesktop.portal.Desktop";
@@ -58,7 +59,11 @@ impl Portal {
             Ok(Ok((1, _))) => Err("you declined the request".into()),
             Ok(Ok((code, _))) => Err(format!("the portal refused ({code})")),
             Ok(Err(e)) => Err(e),
-            Err(_) => Err("the portal didn't answer in time".into()),
+            Err(_) => {
+                // Close the pending portal request so no orphaned desktop dialog stays behind.
+                let _ = req.call_method("Close", &());
+                Err("the portal didn't answer in time".into())
+            }
         }
     }
 
@@ -146,13 +151,17 @@ impl Drop for ShortcutsGuard {
         if let Ok(p) = Proxy::new(&self._portal.conn, DEST, self.session.clone(), "org.freedesktop.portal.Session") {
             let _ = p.call_method("Close", &());
         }
+        // Close the shared D-Bus connection so the Activated/Deactivated SignalIterator threads
+        // unblock and exit cleanly instead of leaking across hotkey changes.
+        let _ = self._portal.conn.clone().close();
     }
 }
 
 // ------------------------------------------------------------------ RemoteDesktop
 
 pub struct RemoteKeyboard {
-    portal: Portal,
+    _portal: Portal,
+    proxy: Proxy<'static>,
     session: OwnedObjectPath,
 }
 
@@ -181,25 +190,36 @@ impl RemoteKeyboard {
         opts.insert("handle_token", Value::from(tok.as_str()));
         let results = portal.request(IFACE, "Start", &tok, &(session_path, "", opts), Duration::from_secs(180))?;
         let new_token = results.get("restore_token").and_then(|v| v.try_clone().ok()).and_then(|v| String::try_from(v).ok());
-        Ok((Self { portal, session }, new_token))
+        // Reuse a single uncached Proxy across all keystrokes instead of building two per char.
+        let proxy = zbus::blocking::proxy::Builder::<Proxy<'static>>::new(&portal.conn)
+            .destination(DEST)
+            .map_err(|e| e.to_string())?
+            .path(PATH)
+            .map_err(|e| e.to_string())?
+            .interface(IFACE)
+            .map_err(|e| e.to_string())?
+            .cache_properties(CacheProperties::No)
+            .build()
+            .map_err(|e| e.to_string())?;
+        Ok((Self { _portal: portal, proxy, session }, new_token))
     }
 
     pub fn keysym(&self, keysym: u32, pressed: bool) -> Result<(), String> {
-        let session_path = ObjectPath::try_from(self.session.as_str()).map_err(|e| e.to_string())?;
         let opts: HashMap<&str, Value> = HashMap::new();
-        self.portal
-            .proxy("org.freedesktop.portal.RemoteDesktop")?
-            .call_method("NotifyKeyboardKeysym", &(session_path, opts, keysym as i32, if pressed { 1u32 } else { 0u32 }))
+        self.proxy
+            .call_method("NotifyKeyboardKeysym", &(self.session.as_ref(), opts, keysym as i32, if pressed { 1u32 } else { 0u32 }))
             .map_err(|e| e.to_string())?;
         Ok(())
     }
 
     pub fn type_text(&self, text: &str) -> Result<(), String> {
-        for c in text.chars() {
-            let sym = super::keysym_for(c);
+        let syms: Vec<u32> = text.chars().filter_map(super::keysym_opt).collect();
+        for (i, sym) in syms.iter().copied().enumerate() {
             self.keysym(sym, true)?;
             self.keysym(sym, false)?;
-            std::thread::sleep(Duration::from_millis(3));
+            if i + 1 < syms.len() {
+                std::thread::sleep(Duration::from_millis(3));
+            }
         }
         Ok(())
     }

@@ -15,6 +15,24 @@ $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches
 New-Item -ItemType Directory -Force $Out | Out-Null
 $stage = Join-Path $Out "Sayzap"
 
+function Invoke-PfxSign([string[]]$Paths) {
+  if (-not $env:WINDOWS_SIGN_PFX_BASE64) { return }
+  $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+    Where-Object { $_.FullName -match 'x64' } | Select-Object -Last 1
+  if (-not $signtool) { throw "signtool.exe not found under Windows Kits" }
+  $tmpDir = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }
+  $pfx = Join-Path $tmpDir "sayzap-sign-$PID.pfx"
+  try {
+    [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_SIGN_PFX_BASE64))
+    foreach ($p in $Paths) {
+      & $signtool.FullName sign /f $pfx /p $env:WINDOWS_SIGN_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $p
+      if ($LASTEXITCODE) { throw "signtool failed for $p (exit $LASTEXITCODE)" }
+    }
+  } finally {
+    if (Test-Path $pfx) { Remove-Item -Force -ErrorAction SilentlyContinue $pfx }
+  }
+}
+
 if (-not $BundleOnly) {
 Write-Host "==> building (engine features: $features)"
 cargo build --release -p sayzap-engine --features $features
@@ -61,13 +79,8 @@ if ($crtDir) {
 
 # Optional code signing (certificate). Azure Trusted Signing runs as a CI step instead.
 if ($env:WINDOWS_SIGN_PFX_BASE64) {
-  $pfx = Join-Path $env:RUNNER_TEMP "sign.pfx"
-  [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_SIGN_PFX_BASE64))
-  $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe | Where-Object { $_.FullName -match 'x64' } | Select-Object -Last 1
-  Get-ChildItem $stage -Include *.exe, *.dll -Recurse | ForEach-Object {
-    & $signtool.FullName sign /f $pfx /p $env:WINDOWS_SIGN_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $_.FullName
-  }
-  Remove-Item $pfx
+  $bins = Get-ChildItem $stage -Include *.exe, *.dll -Recurse | ForEach-Object { $_.FullName }
+  Invoke-PfxSign $bins
 }
 if ($StageOnly) { Write-Host "staged $stage"; exit 0 }
 }
@@ -86,11 +99,5 @@ Write-Host "==> installer"
 $setup = Join-Path (Resolve-Path $Out).Path "Sayzap-Windows-x64-Setup.exe"
 & makensis /V2 "/DVERSION=$version" "/DVERSION_NUM=$(($version -split '-')[0]).0" "/DSRCDIR=$((Resolve-Path $stage).Path)" "/DOUTFILE=$setup" "/DROOT=$root" packaging\windows\installer.nsi
 if ($LASTEXITCODE) { throw "makensis failed" }
-if ($env:WINDOWS_SIGN_PFX_BASE64) {
-  $pfx = Join-Path $env:RUNNER_TEMP "sign.pfx"
-  [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_SIGN_PFX_BASE64))
-  $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe | Where-Object { $_.FullName -match 'x64' } | Select-Object -Last 1
-  & $signtool.FullName sign /f $pfx /p $env:WINDOWS_SIGN_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $setup
-  Remove-Item $pfx
-}
+Invoke-PfxSign @($setup)
 Get-ChildItem $Out -Filter "Sayzap-Windows-*" | Format-Table Name, Length

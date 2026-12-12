@@ -53,7 +53,11 @@ def main():
         default_notes = os.path.join(ROOT, "packaging", "release-notes", f"{version}.md")
         if os.path.exists(default_notes):
             notes_path = default_notes
-    notes = open(notes_path).read().strip() if notes_path and os.path.exists(notes_path) else f"Sayzap {version}"
+    if notes_path and os.path.exists(notes_path):
+        with open(notes_path, encoding="utf-8") as f:
+            notes = f.read().strip()
+    else:
+        notes = f"Sayzap {version}"
 
     missing = [f for f, *_ in FILES if not os.path.exists(os.path.join(a.dir, f))]
     if missing:
@@ -116,14 +120,26 @@ def main():
 
     if not a.no_site_update:
         site = os.path.join(ROOT, "site", "src", "data", "release.json")
-        rel = json.load(open(site))
+        with open(site, encoding="utf-8") as f:
+            rel = json.load(f)
+        existing_by_file = {item.get("file"): item for item in rel.get("assets", []) if isinstance(item, dict)}
         rel.update({"version": version, "tag": tag, "date": date, "prerelease": a.prerelease, "repo": repo})
         by_file = {x["url"].rsplit("/", 1)[1]: x for x in assets}
-        rel["assets"] = [
-            {"os": os_, "label": label, "file": name, "size": by_file[name]["size"], "sha256": by_file[name]["sha256"]}
-            for name, os_, _, _, label in FILES
-        ]
-        with open(site, "w") as f:
+        updated_assets = []
+        for name, os_, _, _, default_label in FILES:
+            prev = existing_by_file.get(name, {})
+            entry = {
+                "os": os_,
+                "label": prev.get("label", default_label),
+                "file": name,
+            }
+            if "minOs" in prev:
+                entry["minOs"] = prev["minOs"]
+            entry["size"] = by_file[name]["size"]
+            entry["sha256"] = by_file[name]["sha256"]
+            updated_assets.append(entry)
+        rel["assets"] = updated_assets
+        with open(site, "w", encoding="utf-8") as f:
             json.dump(rel, f, indent=2)
             f.write("\n")
         print(f"updated {os.path.relpath(site, ROOT)}")

@@ -1,10 +1,14 @@
 //! The first-run guide: permissions, keys, models, a practice dictation.
 
 use rune::{Color, El, TextStyle, col, el, icon, row, text};
+use rune_kit::ScrollBar;
 use sayzap_core::models;
 
 use super::brand::*;
 use crate::state::{Cmd, MicState, OnboardingStep, Ui};
+
+const PIP_KEYS: [&str; 8] = ["pip0", "pip1", "pip2", "pip3", "pip4", "pip5", "pip6", "pip7"];
+const STEP_KEYS: [&str; 8] = ["step-0", "step-1", "step-2", "step-3", "step-4", "step-5", "step-6", "step-7"];
 
 fn step_index(step: OnboardingStep) -> (usize, usize) {
     let steps = OnboardingStep::steps();
@@ -46,8 +50,9 @@ fn progress(p: &Paint, step: OnboardingStep) -> El {
         .label(format!("Step {} of {n}", i + 1))
         .range_value((i + 1) as f64, 1.0, n as f64);
     for k in 0..n {
+        let key = PIP_KEYS.get(k).copied().unwrap_or("pip");
         pips = pips.child(
-            el().key(format!("pip{k}"))
+            el().key(key)
                 .h(6.0)
                 .w(if k == i { 28.0 } else { 6.0 })
                 .radius(3.0)
@@ -61,6 +66,9 @@ fn progress(p: &Paint, step: OnboardingStep) -> El {
         .child(pips)
 }
 
+type Action<'a> = (&'a str, fn(&mut Ui, &mut rune::Tx));
+
+#[allow(clippy::too_many_arguments)]
 fn frame(
     p: &Paint,
     step: OnboardingStep,
@@ -68,10 +76,12 @@ fn frame(
     title: &str,
     body: &str,
     content: Option<El>,
-    primary: (&str, fn(&mut Ui, &mut rune::Tx)),
-    secondary: Option<(&str, fn(&mut Ui, &mut rune::Tx))>,
+    primary: Action<'_>,
+    secondary: Option<Action<'_>>,
 ) -> El {
+    let b = &*BRAND;
     let (i, _) = step_index(step);
+    let step_key = STEP_KEYS.get(i).copied().unwrap_or("step");
     let show_back_link = i > 0 && step != OnboardingStep::Done && !matches!(secondary, Some(("Back", _)));
     col()
         .key("onboarding")
@@ -79,36 +89,45 @@ fn frame(
         .label(title.to_string())
         .w_full()
         .h_full()
-        .center()
+        .min_h(0.0)
         .fill(p.bg)
         .radial_gradient(
             [0.5, 0.28],
             360.0,
-            &[
-                (0.0, c("#7C5CFF").alpha(if p.dark { 0.14 } else { 0.08 })),
-                (0.55, c("#FF4D8D").alpha(if p.dark { 0.05 } else { 0.03 })),
+            [
+                (0.0, b.volt_grad.alpha(if p.dark { 0.14 } else { 0.08 })),
+                (0.55, b.pop_grad.alpha(if p.dark { 0.05 } else { 0.03 })),
                 (1.0, Color::TRANSPARENT),
             ],
         )
-        .px(28.0)
+        .scroll(rune::ScrollSpec::default())
         .child(
-            col().key(format!("step-{i}"))
+            col().key("ob-center")
                 .w_full()
-                .max_w(520.0)
-                .gap(16.0)
-                .center_x_items()
-                .child(progress(p, step))
-                .child(art)
-                .child(text(title.to_string()).key("ob-title").role("heading").level(1).font(DISPLAY).color(p.t.text).align(rune::Align::Center))
-                .child(text(body.to_string()).key("ob-body").w_full().wrap().font(TextStyle::new(14.0, 420.0)).color(p.muted()).align(rune::Align::Center))
-                .children(content)
+                .grow(1.0)
+                .center()
+                .px(28.0)
+                .py(24.0)
                 .child(
-                    row().key("ob-actions").gap(10.0).pt(6.0).center_y()
-                        .children(secondary.map(|(label, f)| button(p, "ob-secondary", label, false, f)))
-                        .child(cta(p, "ob-next", primary.0, primary.1)),
-                )
-                .children(show_back_link.then(|| link(p, "ob-back", "Back", |ui: &mut Ui, _| back(ui)))),
+                    col().key(step_key)
+                        .w_full()
+                        .max_w(520.0)
+                        .gap(16.0)
+                        .items_center()
+                        .child(progress(p, step))
+                        .child(art)
+                        .child(text(title.to_string()).key("ob-title").role("heading").level(1).font(DISPLAY).color(p.t.text).align(rune::Align::Center))
+                        .child(text(body.to_string()).key("ob-body").w_full().wrap().font(TextStyle::new(14.0, 420.0)).color(p.muted()).align(rune::Align::Center))
+                        .children(content)
+                        .child(
+                            row().key("ob-actions").gap(10.0).pt(6.0).center_y()
+                                .children(secondary.map(|(label, f)| button(p, "ob-secondary", label, false, f)))
+                                .child(cta(p, "ob-next", primary.0, primary.1)),
+                        )
+                        .children(show_back_link.then(|| link(p, "ob-back", "Back", |ui: &mut Ui, _| back(ui)))),
+                ),
         )
+        .scroll_bar(&p.k)
 }
 
 fn art_icon(p: &Paint, ico: &'static rune::Icon, tint: Color) -> El {
@@ -141,20 +160,35 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
             None,
         ),
         OnboardingStep::Microphone => {
-            let (title, body, granted) = match s.mic {
-                MicState::Granted => ("Microphone: all set", "Sayzap only listens while you hold the key — and the audio never leaves this computer.", true),
-                MicState::Denied => ("Microphone access is off", "Turn on Sayzap in your system's microphone privacy settings, then come back.", false),
-                MicState::Unknown => ("Let Sayzap hear you", "Sayzap only listens while you hold the key. The audio is turned into text right here and then discarded.", false),
+            let (title, body, primary, secondary): (&str, &str, Action<'_>, Option<Action<'_>>) = match s.mic {
+                MicState::Granted => (
+                    "Microphone: all set",
+                    "Sayzap only listens while you hold the key — and the audio never leaves this computer.",
+                    ("Continue", |ui, _| next(ui)),
+                    None,
+                ),
+                MicState::Denied => (
+                    "Microphone access is off",
+                    "Turn on Sayzap in your system's microphone privacy settings, then come back.",
+                    ("Open settings", |ui, _| ui.send(Cmd::OpenPrivacy("microphone"))),
+                    Some(("Skip", |ui, _| next(ui))),
+                ),
+                MicState::Unknown => (
+                    "Let Sayzap hear you",
+                    "Sayzap only listens while you hold the key. The audio is turned into text right here and then discarded.",
+                    ("Allow microphone", |ui, _| ui.send(Cmd::RequestMicrophone)),
+                    Some(("Skip", |ui, _| next(ui))),
+                ),
             };
             frame(
                 p,
                 OnboardingStep::Microphone,
-                art_icon(p, &I_MIC, if granted { p.mint } else { p.pop }),
+                art_icon(p, &I_MIC, if s.mic == MicState::Granted { p.mint } else { p.pop }),
                 title,
                 body,
                 None,
-                if granted { ("Continue", |ui, _| next(ui)) } else { ("Allow microphone", |ui, _| ui.send(Cmd::RequestMicrophone)) },
-                Some(if s.mic == MicState::Denied { ("Open settings", |ui, _| ui.send(Cmd::OpenPrivacy("microphone"))) } else { ("Skip", |ui, _| next(ui)) }),
+                primary,
+                secondary,
             )
         }
         OnboardingStep::Accessibility => {
@@ -176,19 +210,17 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
         }
         OnboardingStep::Hotkey => {
             let options = super::settings::ptt_options();
-            let labels: Vec<String> = options.iter().map(|(_, l)| l.clone()).collect();
-            let current = super::home::hotkey_label(&ui.settings.ptt_hotkey);
-            let select = rune_kit::Select::new("ob-ptt", &labels)
+            let select = rune_kit::Select::new("ob-ptt", &options.labels)
                 .label("Hold-to-talk key")
-                .current(Some(&current))
+                .current(Some(&ptt))
                 .width(240.0)
                 .open(ui.popup_is("ob-ptt"))
                 .on_toggle(|ui: &mut Ui| ui.toggle_popup("ob-ptt"))
                 .on_close(|ui: &mut Ui| ui.popup = None)
                 .on_choose(move |ui: &mut Ui, v: &str, _| {
                     ui.popup = None;
-                    if let Some((value, _)) = options.iter().find(|(_, l)| l == v) {
-                        let value = value.to_string();
+                    if let Some((value, _)) = options.pairs.iter().find(|(_, l)| l == v) {
+                        let value = (*value).to_string();
                         ui.change(|s| s.ptt_hotkey = value);
                     }
                 })
@@ -199,7 +231,7 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
                 row().key("ob-keys").gap(10.0).center_y().child(keycap(p, "ob-cap", &ptt, true)).a11y_hidden(),
                 "Hold a key, talk, let go",
                 &format!("Hold {ptt} while you speak; your words land when you let go. Double-tap it to stay hands-free. Pick another key if you prefer."),
-                Some(col().key("ob-hotkey").gap(8.0).center_x_items().child(select)
+                Some(col().key("ob-hotkey").gap(8.0).items_center().child(select)
                     .children(s.hotkey_error.as_ref().map(|e| text(e.clone()).key("ob-hotkey-error").wrap().font(SMALL).color(p.tangerine)))),
                 ("Continue", |ui, _| next(ui)),
                 None,
@@ -214,6 +246,7 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
                 let installed = s.is_installed(m.id);
                 let d = s.downloads.get(m.id);
                 let frac = d.map(|d| if d.total > 0 { d.done as f32 / d.total as f32 } else { 0.0 }).unwrap_or(if installed { 1.0 } else { 0.0 });
+                let has_err = d.is_some_and(|d| d.error.is_some());
                 list = list.child(
                     col().key(format!("ob-model-{}", m.id)).w_full().gap(8.0).padding(14.0).radius(14.0).fill(p.t.card).border(p.hair, p.t.card_border)
                         .child(row().key("ob-model-head").justify_between().center_y().gap(8.0)
@@ -224,13 +257,15 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
                                 d.error.clone().unwrap_or_default()
                             } else {
                                 format!("{} of {}", mb(d.map(|d| d.done).unwrap_or(0)), mb(m.size))
-                            }).key("ob-model-state").font(MONO).color(if installed { p.mint } else { p.muted() })))
+                            }).key("ob-model-state").font(MONO).color(if installed { p.mint } else if has_err { p.tangerine } else { p.muted() })))
                         .child(bar(p, "ob-model-bar", frac, if installed { p.mint } else { p.volt })),
                 );
             }
             let reason = rec.as_ref().map(|r| r.reason.clone()).unwrap_or_else(|| "Checking this computer…".into());
-            let all_ready = [stt, llm].into_iter().flatten().all(|m| s.is_installed(m.id));
+            // Guard against vacuous truth while recommendation is still loading (`stt.is_none()`).
+            let all_ready = stt.is_some() && [stt, llm].into_iter().flatten().all(|m| s.is_installed(m.id));
             let downloading = !s.downloads.is_empty() && s.downloads.values().all(|d| d.error.is_none());
+            let has_error = s.downloads.values().any(|d| d.error.is_some());
             frame(
                 p,
                 OnboardingStep::Models,
@@ -243,17 +278,25 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
                 } else if downloading {
                     ("Continue while downloading", |ui, _| next(ui))
                 } else {
-                    ("Download", |ui, _| {
-                        let ids: Vec<String> = [ui.settings.stt_model.clone(), ui.settings.llm_model.clone()]
-                            .into_iter()
-                            .filter(|i| !i.is_empty() && !ui.snap.is_installed(i))
-                            .collect();
-                        for id in ids {
-                            ui.send(Cmd::Download(id));
+                    (if has_error { "Retry download" } else { "Download" }, |ui, _| {
+                        let stt_id = if !ui.settings.stt_model.is_empty() {
+                            Some(ui.settings.stt_model.clone())
+                        } else {
+                            ui.snap.recommendation.as_ref().map(|r| r.stt.to_string())
+                        };
+                        let llm_id = if !ui.settings.llm_model.is_empty() {
+                            Some(ui.settings.llm_model.clone())
+                        } else {
+                            ui.snap.recommendation.as_ref().and_then(|r| r.llm.map(str::to_string))
+                        };
+                        for id in [stt_id, llm_id].into_iter().flatten() {
+                            if !id.is_empty() && !ui.snap.is_installed(&id) {
+                                ui.send(Cmd::Download(id));
+                            }
                         }
                     })
                 },
-                None,
+                if !all_ready && !downloading { Some(("Skip for now", |ui, _| next(ui))) } else { None },
             )
         }
         OnboardingStep::Try => frame(
@@ -279,16 +322,5 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
             }),
             Some(("Open Sayzap", |ui, _| finish(ui))),
         ),
-    }
-}
-
-trait CenterItems {
-    fn center_x_items(self) -> Self;
-}
-
-impl CenterItems for El {
-    /// Centres children across a column.
-    fn center_x_items(self) -> Self {
-        self.items_center()
     }
 }
