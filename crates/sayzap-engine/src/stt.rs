@@ -2,7 +2,7 @@
 //! partials while the user talks, and runs the final decode the moment they let go.
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError};
@@ -38,6 +38,13 @@ struct Session {
     accuracy: Accuracy,
     last_partial_at: usize,
     last_partial_text: String,
+    has_voiced: bool,
+    voiced_checked_to: usize,
+}
+
+fn verbose() -> bool {
+    static VERBOSE: OnceLock<bool> = OnceLock::new();
+    *VERBOSE.get_or_init(|| std::env::var_os("SAYZAP_ENGINE_VERBOSE").is_some())
 }
 
 struct Loaded {
@@ -72,15 +79,33 @@ pub fn worker(rx: Receiver<Msg>, out: Out, abort: AbortFlag) {
         if let Some(msg) = msg {
             match msg {
                 Msg::Audio { session: sid, samples } => {
-                    if let Some(s) = session.as_mut().filter(|s| s.id == sid) {
-                        if s.samples.len() < MAX_SESSION {
-                            s.samples.extend_from_slice(&samples);
+                    if let Some(s) = session.as_mut().filter(|s| s.id == sid)
+                        && s.samples.len() < MAX_SESSION
+                    {
+                        let avail = MAX_SESSION - s.samples.len();
+                        let take = samples.len().min(avail);
+                        s.samples.extend_from_slice(&samples[..take]);
+                    }
+                    // Drain any already-queued messages (more audio, or the release) before
+                    // deciding on a partial, so a backlog never delays the final decode.
+                    while let Ok(next) = rx.try_recv() {
+                        match next {
+                            Msg::Audio { session: sid2, samples: more } => {
+                                if let Some(s) = session.as_mut().filter(|s| s.id == sid2)
+                                    && s.samples.len() < MAX_SESSION
+                                {
+                                    let avail = MAX_SESSION - s.samples.len();
+                                    let take = more.len().min(avail);
+                                    s.samples.extend_from_slice(&more[..take]);
+                                }
+                            }
+                            other => {
+                                pending.push_back(other);
+                                break;
+                            }
                         }
                     }
-                    // Take whatever else is already queued (more audio, or the release) before
-                    // deciding on a partial, so a backlog never delays the final decode.
-                    if let Ok(next) = rx.try_recv() {
-                        pending.push_back(next);
+                    if !pending.is_empty() {
                         continue;
                     }
                 }
@@ -158,6 +183,8 @@ pub fn worker(rx: Receiver<Msg>, out: Out, abort: AbortFlag) {
                             accuracy,
                             last_partial_at: 0,
                             last_partial_text: String::new(),
+                            has_voiced: false,
+                            voiced_checked_to: 0,
                         });
                     }
                     Request::TranscribeFile { id, path, language, accuracy } => match crate::wav::read_16k_mono(Path::new(&path)) {
@@ -172,6 +199,8 @@ pub fn worker(rx: Receiver<Msg>, out: Out, abort: AbortFlag) {
                                 accuracy,
                                 last_partial_at: 0,
                                 last_partial_text: String::new(),
+                                has_voiced: false,
+                                voiced_checked_to: 0,
                             };
                             finish(&out, &mut model, &mut vad, vad_path.as_deref(), s, &abort);
                         }
@@ -200,46 +229,54 @@ pub fn worker(rx: Receiver<Msg>, out: Out, abort: AbortFlag) {
         }
 
         // Partial decode, if due.
-        if let (Some(s), Some(m)) = (session.as_mut(), model.as_mut()) {
-            if s.partials && s.samples.len() >= FIRST_PARTIAL && s.samples.len() - s.last_partial_at >= if s.last_partial_at == 0 { 0 } else { PARTIAL_STEP } {
-                s.last_partial_at = s.samples.len();
-                if !has_voice(&s.samples) {
+        if let (Some(s), Some(m)) = (session.as_mut(), model.as_mut())
+            && s.partials
+            && s.samples.len() >= FIRST_PARTIAL
+            && s.samples.len() - s.last_partial_at >= if s.last_partial_at == 0 { 0 } else { PARTIAL_STEP }
+        {
+            s.last_partial_at = s.samples.len();
+            if !s.has_voiced {
+                let start = s.voiced_checked_to.saturating_sub(SR * 3 / 100);
+                s.has_voiced = has_voice(&s.samples[start..]);
+                s.voiced_checked_to = s.samples.len();
+                if !s.has_voiced {
                     continue;
                 }
-                // Auto-detect the language once, early, and keep it for the rest of the session.
-                if s.language.is_none() && s.detected.as_ref().is_none_or(|(_, p)| *p < 0.5 && s.samples.len() > SR * 3) {
-                    if let Some(found) = m.state.detect_language(&s.samples, threads()) {
-                        s.detected = Some(found);
+            }
+            // Auto-detect the language once, early, and keep it for the rest of the session.
+            if s.language.is_none()
+                && s.detected.as_ref().is_none_or(|(_, p)| *p < 0.5 && s.samples.len() > SR * 3)
+                && let Some(found) = m.state.detect_language(&s.samples, threads())
+            {
+                s.detected = Some(found);
+            }
+            let window = &s.samples[s.samples.len().saturating_sub(PARTIAL_WINDOW)..];
+            let lang = s.language.clone().or_else(|| s.detected.as_ref().map(|(l, _)| l.clone()));
+            let params = Params {
+                language: lang,
+                threads: threads(),
+                initial_prompt: s.prompt.clone(),
+                single_segment: true,
+                temperature_fallback: false,
+                audio_ctx: partial_audio_ctx(window.len(), m.gpu),
+                max_tokens: 160,
+                ..Params::default()
+            };
+            let t0 = Instant::now();
+            match m.state.full(&params, window, &abort) {
+                Ok(()) => {
+                    let text = join_segments(&m.state.segments());
+                    let text = filter_hallucination(&text, window);
+                    if !text.is_empty() && text != s.last_partial_text {
+                        s.last_partial_text = text.clone();
+                        out.send(&Event::Partial { id: s.id, text, audio_ms: (s.samples.len() * 1000 / SR) as u64 });
+                    }
+                    if verbose() {
+                        eprintln!("[engine] partial {:.1}s audio in {} ms", window.len() as f32 / SR as f32, t0.elapsed().as_millis());
                     }
                 }
-                let window = &s.samples[s.samples.len().saturating_sub(PARTIAL_WINDOW)..];
-                let lang = s.language.clone().or_else(|| s.detected.as_ref().map(|(l, _)| l.clone()));
-                let params = Params {
-                    language: lang,
-                    threads: threads(),
-                    initial_prompt: s.prompt.clone(),
-                    single_segment: true,
-                    temperature_fallback: false,
-                    audio_ctx: partial_audio_ctx(window.len(), m.gpu),
-                    max_tokens: 160,
-                    ..Params::default()
-                };
-                let t0 = Instant::now();
-                match m.state.full(&params, window, &abort) {
-                    Ok(()) => {
-                        let text = join_segments(&m.state.segments());
-                        let text = filter_hallucination(&text, window);
-                        if !text.is_empty() && text != s.last_partial_text {
-                            s.last_partial_text = text.clone();
-                            out.send(&Event::Partial { id: s.id, text, audio_ms: (s.samples.len() * 1000 / SR) as u64 });
-                        }
-                        if std::env::var_os("SAYZAP_ENGINE_VERBOSE").is_some() {
-                            eprintln!("[engine] partial {:.1}s audio in {} ms", window.len() as f32 / SR as f32, t0.elapsed().as_millis());
-                        }
-                    }
-                    Err(RunError::Aborted) => {} // the user released; End is queued
-                    Err(RunError::Failed(rc)) => out.log("warn", format!("partial decode failed ({rc})")),
-                }
+                Err(RunError::Aborted) => {} // the user released; End is queued
+                Err(RunError::Failed(rc)) => out.log("warn", format!("partial decode failed ({rc})")),
             }
         }
     }
@@ -350,48 +387,50 @@ fn join_segments(segments: &[whisper::Segment]) -> String {
 
 /// Removes non-speech annotations whisper sometimes emits: "[BLANK_AUDIO]", "(music)", "♪".
 fn strip_annotations(text: &str) -> String {
+    const SOUNDS: &[&str] = &["music", "laughs", "laughing", "applause", "silence", "inaudible", "coughs", "sighs", "background noise", "noise", "upbeat music", "blank_audio"];
     let mut out = String::with_capacity(text.len());
-    let mut depth_sq = 0;
-    let mut depth_par = 0;
-    for c in text.chars() {
-        match c {
+    let mut depth_sq = 0usize;
+    let mut prev_space = true;
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < text.len() {
+        let ch = text[i..].chars().next().unwrap();
+        let next_i = i + ch.len_utf8();
+        match ch {
             '[' => depth_sq += 1,
             ']' if depth_sq > 0 => depth_sq -= 1,
             '♪' | '♫' => {}
             _ if depth_sq > 0 => {}
             '(' => {
-                depth_par += 1;
-                out.push(c);
+                // Drop parenthesised sound descriptions like "(laughs)" / "(music)" case-insensitively
+                // in a single pass with zero format allocations, while keeping normal parentheticals.
+                if let Some(rel_close) = bytes[next_i..].iter().position(|&b| b == b')') {
+                    let inner = &text[next_i..next_i + rel_close];
+                    if SOUNDS.iter().any(|s| inner.eq_ignore_ascii_case(s)) {
+                        i = next_i + rel_close + 1;
+                        continue;
+                    }
+                }
+                out.push('(');
+                prev_space = false;
             }
-            ')' if depth_par > 0 => {
-                depth_par -= 1;
-                out.push(c);
+            c if c.is_whitespace() => {
+                if !prev_space {
+                    out.push(' ');
+                    prev_space = true;
+                }
             }
-            _ => out.push(c),
+            c => {
+                out.push(c);
+                prev_space = false;
+            }
         }
+        i = next_i;
     }
-    // Drop parenthesised sound descriptions like "(laughs)" / "(music)" but keep normal parentheticals.
-    let cleaned = remove_sound_parens(&out);
-    cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn remove_sound_parens(text: &str) -> String {
-    const SOUNDS: &[&str] = &["music", "laughs", "laughing", "applause", "silence", "inaudible", "coughs", "sighs", "background noise", "noise", "upbeat music", "blank_audio"];
-    let mut out = text.to_string();
-    for s in SOUNDS {
-        for variant in [format!("({s})"), format!("({})", capitalize(s)), format!("({})", s.to_uppercase())] {
-            out = out.replace(&variant, "");
-        }
+    if out.ends_with(' ') {
+        out.pop();
     }
     out
-}
-
-fn capitalize(s: &str) -> String {
-    let mut c = s.chars();
-    match c.next() {
-        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-        None => String::new(),
-    }
 }
 
 /// Whisper's well-known phantom phrases on near-silence or noise.
@@ -400,9 +439,10 @@ pub fn filter_hallucination(text: &str, samples: &[f32]) -> String {
     if t.is_empty() {
         return String::new();
     }
-    let lower = t.to_lowercase();
-    let norm: String = lower.chars().filter(|c| c.is_alphanumeric() || c.is_whitespace()).collect();
-    let norm = norm.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Longest phantom is < 64 bytes; skip normalization and audio scanning for longer transcripts.
+    if t.len() > 80 {
+        return t.to_string();
+    }
     const PHANTOMS: &[&str] = &[
         "thank you",
         "thanks for watching",
@@ -424,26 +464,56 @@ pub fn filter_hallucination(text: &str, samples: &[f32]) -> String {
         "sous-titres réalisés para la communauté damaraorg",
         "ご視聴ありがとうございました",
     ];
-    let quiet = peak_rms_db(samples) < -38.0;
-    if PHANTOMS.iter().any(|p| norm == *p) && (quiet || samples.len() < SR * 2) {
+    let mut norm = String::with_capacity(t.len());
+    let mut prev_space = true;
+    for c in t.chars() {
+        if c.is_alphanumeric() {
+            for lc in c.to_lowercase() {
+                norm.push(lc);
+            }
+            prev_space = false;
+        } else if c.is_whitespace() && !prev_space {
+            norm.push(' ');
+            prev_space = true;
+        }
+    }
+    if norm.ends_with(' ') {
+        norm.pop();
+    }
+    if PHANTOMS.contains(&norm.as_str()) && (samples.len() < SR * 2 || peak_rms_db(samples) < -38.0) {
         return String::new();
     }
     t.to_string()
 }
 
-/// True when any 30 ms window rises above a speech-ish level.
+/// True when any 30 ms window rises above a speech-ish level (-45 dBFS).
 pub fn has_voice(samples: &[f32]) -> bool {
-    peak_rms_db(samples) > -45.0
+    // 10^(-45 / 10) = 3.1622777e-5 (comparing mean-square directly avoids sqrt + log10 per chunk).
+    const THRESHOLD_MEAN_SQ: f32 = 3.162_277_7e-5;
+    let win = SR * 3 / 100;
+    for chunk in samples.chunks(win) {
+        if chunk.is_empty() {
+            continue;
+        }
+        let mean_sq = chunk.iter().map(|s| s * s).sum::<f32>() / chunk.len() as f32;
+        if mean_sq > THRESHOLD_MEAN_SQ {
+            return true;
+        }
+    }
+    false
 }
 
 fn peak_rms_db(samples: &[f32]) -> f32 {
     let win = SR * 3 / 100;
-    let mut peak = 0f32;
+    let mut peak_sq = 0f32;
     for chunk in samples.chunks(win) {
-        let rms = (chunk.iter().map(|s| s * s).sum::<f32>() / chunk.len().max(1) as f32).sqrt();
-        peak = peak.max(rms);
+        if chunk.is_empty() {
+            continue;
+        }
+        let mean_sq = chunk.iter().map(|s| s * s).sum::<f32>() / chunk.len() as f32;
+        peak_sq = peak_sq.max(mean_sq);
     }
-    20.0 * peak.max(1e-9).log10()
+    10.0 * peak_sq.max(1e-18).log10()
 }
 
 /// Deterministic speech-band noise for timing runs (content doesn't matter for speed).

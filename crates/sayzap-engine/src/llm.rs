@@ -13,6 +13,7 @@ use llama_cpp_2::llama_batch::LlamaBatch;
 use llama_cpp_2::model::LlamaModel;
 use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::sampling::LlamaSampler;
+use llama_cpp_2::token::LlamaToken;
 use sayzap_proto::{ChatFormat, ChatMessage, Event, ModelKind, Request};
 
 use crate::{Out, threads};
@@ -22,6 +23,24 @@ pub enum Msg {
 }
 
 const BATCH: usize = 512;
+
+/// Reusable per-model decoding scratch + KV prefix tracker so repeated rewrites with the same
+/// system prompt and few-shot examples reuse the already-evaluated KV cache prefix.
+struct Runner {
+    batch: LlamaBatch<'static>,
+    sampler: LlamaSampler,
+    cached_tokens: Vec<LlamaToken>,
+}
+
+impl Runner {
+    fn new() -> Self {
+        Self {
+            batch: LlamaBatch::new(BATCH, 1),
+            sampler: LlamaSampler::greedy(),
+            cached_tokens: Vec::new(),
+        }
+    }
+}
 
 pub fn worker(rx: Receiver<Msg>, out: Out, backend: Arc<LlamaBackend>) {
     let mut pending: Option<Request> = None;
@@ -50,8 +69,9 @@ pub fn worker(rx: Receiver<Msg>, out: Out, backend: Arc<LlamaBackend>) {
                         continue;
                     }
                 };
+                let mut runner = Runner::new();
                 // Warm the GPU pipelines so the first real rewrite is quick.
-                let _ = generate(&model, &mut ctx, &format_chat(format, &[ChatMessage::new("user", "Hi")]), 2);
+                let _ = generate(&model, &mut ctx, &mut runner, &format_chat(format, &[ChatMessage::new("user", "Hi")]), 2);
                 let info = format!("{:.1}B params, {} MB", model.n_params() as f64 / 1e9, model.size() / (1024 * 1024));
                 out.send(&Event::Loaded { model: ModelKind::Llm, ms: t0.elapsed().as_millis() as u64, info, gpu });
                 // Serve until asked to load something else or unload.
@@ -61,7 +81,7 @@ pub fn worker(rx: Receiver<Msg>, out: Out, backend: Arc<LlamaBackend>) {
                         Request::Rewrite { id, messages, max_tokens } => {
                             let t0 = Instant::now();
                             let prompt = format_chat(format, &messages);
-                            match generate(&model, &mut ctx, &prompt, max_tokens.clamp(8, 2048)) {
+                            match generate(&model, &mut ctx, &mut runner, &prompt, max_tokens.clamp(8, 2048)) {
                                 Ok((text, tokens)) => out.send(&Event::RewriteDone { id, text: strip_think(&text), ms: t0.elapsed().as_millis() as u64, tokens }),
                                 Err(e) => out.send(&Event::Error { id: Some(id), message: e, fatal: false }),
                             }
@@ -72,6 +92,7 @@ pub fn worker(rx: Receiver<Msg>, out: Out, backend: Arc<LlamaBackend>) {
                         }
                     }
                 }
+                drop(runner);
                 drop(ctx);
                 drop(model);
                 if let Some(Request::Unload { .. }) = pending {
@@ -112,7 +133,8 @@ fn new_context<'m>(model: &'m LlamaModel, backend: &LlamaBackend, n_ctx: u32) ->
 /// Lays out the conversation for Qwen-style ChatML. Thinking is disabled by pre-filling an
 /// empty think block, which is how Qwen's own template switches it off.
 pub fn format_chat(format: ChatFormat, messages: &[ChatMessage]) -> String {
-    let mut s = String::new();
+    let cap: usize = messages.iter().map(|m| m.role.len() + m.content.len() + 24).sum::<usize>() + 48;
+    let mut s = String::with_capacity(cap);
     for m in messages {
         s.push_str("<|im_start|>");
         s.push_str(&m.role);
@@ -128,42 +150,71 @@ pub fn format_chat(format: ChatFormat, messages: &[ChatMessage]) -> String {
 }
 
 fn strip_think(text: &str) -> String {
-    let mut t = text.trim().to_string();
+    let trimmed = text.trim();
+    if !trimmed.contains("<think>") && !trimmed.contains("<|im_end|>") {
+        return trimmed.to_string();
+    }
+    let mut t = trimmed.to_string();
     while let Some(start) = t.find("<think>") {
         match t[start..].find("</think>") {
             Some(end) => t.replace_range(start..start + end + "</think>".len(), ""),
             None => t.truncate(start),
         }
     }
-    t.replace("<|im_end|>", "").trim().to_string()
+    if t.contains("<|im_end|>") {
+        t = t.replace("<|im_end|>", "");
+    }
+    t.trim().to_string()
 }
 
-fn generate(model: &LlamaModel, ctx: &mut LlamaContext<'_>, prompt: &str, max_tokens: u32) -> Result<(String, u32), String> {
-    ctx.clear_kv_cache();
+fn common_prefix_len<T: PartialEq>(a: &[T], b: &[T]) -> usize {
+    a.iter().zip(b.iter()).take_while(|(x, y)| x == y).count()
+}
+
+fn generate(model: &LlamaModel, ctx: &mut LlamaContext<'_>, runner: &mut Runner, prompt: &str, max_tokens: u32) -> Result<(String, u32), String> {
     let vocab = model.vocab();
     let tokens = vocab.tokenize(prompt.as_bytes(), false, true);
+    if tokens.is_empty() {
+        return Err("empty prompt".into());
+    }
     let n_ctx = ctx.n_ctx() as usize;
     if tokens.len() + 8 >= n_ctx {
         return Err(format!("the text is too long for the cleanup model ({} tokens)", tokens.len()));
     }
-    let max_new = (max_tokens as usize).min(n_ctx - tokens.len() - 1);
-    let mut batch = LlamaBatch::new(BATCH, 1);
-    let last = tokens.len() - 1;
-    for (chunk_i, chunk) in tokens.chunks(BATCH).enumerate() {
-        batch.clear();
-        for (j, &tok) in chunk.iter().enumerate() {
-            let pos = chunk_i * BATCH + j;
-            batch.add(tok, pos as i32, &[0], pos == last).map_err(|e| e.to_string())?;
+    // Keep the shared system+examples prefix in the KV cache whenever the memory backend supports
+    // partial truncation; always re-evaluate at least the final prompt token so logits are fresh.
+    let mut start = common_prefix_len(&runner.cached_tokens, &tokens).min(tokens.len() - 1);
+    if start > 0 {
+        let kept = matches!(ctx.clear_kv_cache_seq(Some(0), Some(start as u32), None), Ok(true));
+        if !kept {
+            ctx.clear_kv_cache();
+            start = 0;
         }
-        ctx.decode(&mut batch).map_err(|e| format!("decode failed: {e}"))?;
+    } else {
+        ctx.clear_kv_cache();
     }
-    let mut sampler = LlamaSampler::greedy();
-    let mut out = Vec::<u8>::new();
-    let mut generated = Vec::new();
-    let mut pos = tokens.len();
-    for _ in 0..max_new {
-        let token = sampler.sample(ctx, batch.n_tokens() - 1);
-        sampler.accept(token);
+    runner.cached_tokens.clear();
+    runner.sampler.reset();
+
+    let max_new = (max_tokens as usize).min(n_ctx - tokens.len() - 1);
+    let last = tokens.len() - 1;
+    for (chunk_i, chunk) in tokens[start..].chunks(BATCH).enumerate() {
+        runner.batch.clear();
+        for (j, &tok) in chunk.iter().enumerate() {
+            let pos = start + chunk_i * BATCH + j;
+            runner.batch.add(tok, pos as i32, &[0], pos == last).map_err(|e| e.to_string())?;
+        }
+        if let Err(e) = ctx.decode(&mut runner.batch) {
+            ctx.clear_kv_cache();
+            return Err(format!("decode failed: {e}"));
+        }
+    }
+
+    let mut out = Vec::<u8>::with_capacity(max_new * 4);
+    let mut generated = Vec::<LlamaToken>::with_capacity(max_new);
+    for pos in tokens.len()..tokens.len() + max_new {
+        let token = runner.sampler.sample(ctx, runner.batch.n_tokens() - 1);
+        runner.sampler.accept(token);
         if vocab.is_eog(token) {
             break;
         }
@@ -172,11 +223,17 @@ fn generate(model: &LlamaModel, ctx: &mut LlamaContext<'_>, prompt: &str, max_to
         if looping(&generated) {
             break;
         }
-        batch.clear();
-        batch.add(token, pos as i32, &[0], true).map_err(|e| e.to_string())?;
-        pos += 1;
-        ctx.decode(&mut batch).map_err(|e| format!("decode failed: {e}"))?;
+        runner.batch.clear();
+        runner.batch.add(token, pos as i32, &[0], true).map_err(|e| e.to_string())?;
+        if let Err(e) = ctx.decode(&mut runner.batch) {
+            ctx.clear_kv_cache();
+            return Err(format!("decode failed: {e}"));
+        }
     }
+    // Record the evaluated prompt prefix (plus generated tokens) so the next rewrite can trim back
+    // to the shared prefix.
+    runner.cached_tokens.extend_from_slice(&tokens);
+    runner.cached_tokens.extend_from_slice(&generated);
     Ok((String::from_utf8_lossy(&out).into_owned(), generated.len() as u32))
 }
 
@@ -214,15 +271,16 @@ pub fn cli_rewrite(backend: &LlamaBackend, args: &[String], text: &str) -> i32 {
         println!("chat template:\n{}", model.meta_val_str("tokenizer.chat_template").unwrap_or_default());
     }
     let mut ctx = new_context(&model, backend, 4096).expect("ctx");
+    let mut runner = Runner::new();
     println!("loaded in {} ms (gpu {gpu})", t0.elapsed().as_millis());
     let system = crate::flag(args, "--system").unwrap_or_else(|| {
         "Clean up this dictated text: fix punctuation and capitalization, remove filler words (um, uh) and false starts, keep the wording. Output only the cleaned text.".into()
     });
     let messages = [ChatMessage::new("system", system), ChatMessage::new("user", text)];
     let prompt = format_chat(ChatFormat::ChatmlNoThink, &messages);
-    let _ = generate(&model, &mut ctx, &prompt, 2);
+    let _ = generate(&model, &mut ctx, &mut runner, &prompt, 2);
     let t1 = Instant::now();
-    match generate(&model, &mut ctx, &prompt, 512) {
+    match generate(&model, &mut ctx, &mut runner, &prompt, 512) {
         Ok((out, n)) => {
             let ms = t1.elapsed().as_millis();
             println!("{n} tokens in {ms} ms ({:.1} tok/s)\n{}", n as f32 * 1000.0 / ms.max(1) as f32, strip_think(&out));
@@ -250,10 +308,11 @@ mod tests {
         assert_eq!(strip_think("<think>\nhmm\n</think>\n\nHello."), "Hello.");
         assert_eq!(strip_think("Hello.<|im_end|>"), "Hello.");
         assert_eq!(strip_think("<think>never closed"), "");
+        assert_eq!(strip_think("  Plain text.  "), "Plain text.");
     }
 
     #[test]
-    fn detects_loops() {
+    fn detects_loops_and_common_prefix() {
         let mut v: Vec<u32> = (0..10).collect();
         assert!(!looping(&v));
         let unit: Vec<u32> = (100..110).collect();
@@ -261,5 +320,7 @@ mod tests {
             v.extend(&unit);
         }
         assert!(looping(&v));
+        assert_eq!(common_prefix_len(&[1, 2, 3, 4], &[1, 2, 9]), 2);
+        assert_eq!(common_prefix_len(&[1, 2], &[3, 4]), 0);
     }
 }
