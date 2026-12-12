@@ -3,20 +3,15 @@ import Base from '../layouts/Base.astro';
 import { LINKS, RELEASE, assetDownloadUrl } from '../config';
 import { url } from '../lib/url';
 import { formatBytes, formatDate } from '../lib/format';
+import { assetsForOs, primaryDownloadsByOs } from '../lib/downloads';
+import type { OsId } from '../lib/os';
 
-type OsId = 'macos' | 'windows' | 'linux';
 const OSES: { id: OsId; name: string; req: string }[] = [
   { id: 'macos', name: 'macOS', req: 'macOS 13 or later · Apple silicon & Intel' },
   { id: 'windows', name: 'Windows', req: 'Windows 10 & 11 · 64-bit (x64)' },
   { id: 'linux', name: 'Linux', req: 'x64 · X11 & Wayland portals' },
 ];
-const assetsFor = (os: OsId) => RELEASE.assets.filter((a) => a.os === os);
-const primary = Object.fromEntries(
-  OSES.map((o) => {
-    const a = assetsFor(o.id)[0];
-    return [o.id, a ? { href: assetDownloadUrl(a.file), file: a.file } : null];
-  }),
-);
+const primary = primaryDownloadsByOs();
 ---
 
 <Base
@@ -61,7 +56,7 @@ const primary = Object.fromEntries(
             View source on GitHub
           </a>
         </div>
-        <p class="dl-detect mono" data-dl-detect role="status"></p>
+        <p class="dl-detect mono" data-dl-detect></p>
       </div>
       {
         RELEASE.unsigned && (
@@ -95,7 +90,7 @@ const primary = Object.fromEntries(
               </header>
               <p class="os-card__req mono">{os.req}</p>
               <ul class="assets" role="list">
-                {assetsFor(os.id).map((a) => (
+                {assetsForOs(os.id).map((a) => (
                   <li class="asset">
                     <div class="asset__top">
                       <p class="asset__label">{a.label}</p>
@@ -116,6 +111,7 @@ const primary = Object.fromEntries(
                                 type="button"
                                 class="copy"
                                 data-copy={a.sha256}
+                                data-copy-file={a.file}
                                 aria-label={`Copy SHA-256 for ${a.file}`}
                               >
                                 Copy
@@ -153,6 +149,7 @@ const primary = Object.fromEntries(
           ))
         }
       </div>
+      <p class="sr-only" role="status" aria-live="polite" data-copy-status></p>
       <p class="dl-more">
         Version {RELEASE.version} ({RELEASE.tag}), released {formatDate(RELEASE.date)}.
         <a href={url('changelog/')}>Release notes</a> ·
@@ -280,26 +277,19 @@ const primary = Object.fromEntries(
 </Base>
 
 <script>
-  type OsId = 'macos' | 'windows' | 'linux';
-  const NAMES: Record<OsId, string> = { macos: 'macOS', windows: 'Windows', linux: 'Linux' };
+  import { detectPlatform, OS_NAMES, type OsId } from '../lib/os';
+  import type { PrimaryDownload } from '../lib/downloads';
 
-  function detect(): OsId | 'mobile' | null {
-    const nav = navigator as Navigator & { userAgentData?: { platform?: string; mobile?: boolean } };
-    const ua = navigator.userAgent.toLowerCase();
-    const platform = (nav.userAgentData?.platform || navigator.platform || '').toLowerCase();
-    if (nav.userAgentData?.mobile || /android|iphone|ipad|ipod/.test(ua)) return 'mobile';
-    if (platform.includes('mac') || ua.includes('macintosh')) return navigator.maxTouchPoints > 1 ? 'mobile' : 'macos';
-    if (platform.includes('win') || ua.includes('windows')) return 'windows';
-    if (ua.includes('cros')) return null;
-    if (platform.includes('linux') || ua.includes('linux') || platform.includes('x11')) return 'linux';
-    return null;
-  }
-
-  const os = detect();
+  const os = detectPlatform();
   const primary = document.querySelector<HTMLAnchorElement>('[data-dl-primary]');
   const label = document.querySelector<HTMLElement>('[data-dl-primary-label]');
   const note = document.querySelector<HTMLElement>('[data-dl-detect]');
-  const links = JSON.parse(primary?.dataset.primaryLinks || '{}') as Record<OsId, { href: string; file: string } | null>;
+  let links: Partial<Record<OsId, PrimaryDownload | null>> = {};
+  try {
+    links = JSON.parse(primary?.dataset.primaryLinks || '{}') as Record<OsId, PrimaryDownload | null>;
+  } catch {
+    /* keep fallback anchor */
+  }
 
   if (os === 'mobile') {
     if (note) note.textContent = 'Sayzap is a desktop app — open this page on your Windows, Mac or Linux computer.';
@@ -310,20 +300,33 @@ const primary = Object.fromEntries(
     const link = links[os];
     if (link) {
       primary.href = link.href;
-      label.textContent = `Download for ${NAMES[os]}`;
-      if (note) note.textContent = `${link.file} · not on ${NAMES[os]}? Pick yours below.`;
+      label.textContent = `Download for ${OS_NAMES[os]}`;
+      if (note) note.textContent = `${link.file} · not on ${OS_NAMES[os]}? Pick yours below.`;
     }
   }
 
+  const copyStatus = document.querySelector<HTMLElement>('[data-copy-status]');
+  const timers = new WeakMap<HTMLButtonElement, number>();
   document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((b) =>
     b.addEventListener('click', async () => {
+      const prev = timers.get(b);
+      if (prev) clearTimeout(prev);
+      const file = b.dataset.copyFile || 'file';
       try {
         await navigator.clipboard.writeText(b.dataset.copy || '');
         b.textContent = 'Copied ✓';
+        if (copyStatus) copyStatus.textContent = `Copied SHA-256 for ${file}.`;
       } catch {
         b.textContent = 'Select & copy';
+        if (copyStatus) copyStatus.textContent = `Couldn't copy automatically — select the SHA-256 for ${file} instead.`;
       }
-      setTimeout(() => (b.textContent = 'Copy'), 1800);
+      timers.set(
+        b,
+        window.setTimeout(() => {
+          b.textContent = 'Copy';
+          timers.delete(b);
+        }, 1800),
+      );
     }),
   );
 </script>
@@ -468,11 +471,12 @@ const primary = Object.fromEntries(
     word-break: break-all;
   }
   .copy {
-    padding: 2px 8px;
+    min-height: 28px;
+    padding: 4px 10px;
     border-radius: 8px;
     border: 1.5px solid var(--line-mid);
     background: var(--surface);
-    font-size: 0.7rem;
+    font-size: 0.72rem;
     font-weight: 700;
   }
   .dl-more {

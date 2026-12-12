@@ -1,31 +1,67 @@
-// Astro integration: after a build, write a .webp twin next to every app screenshot PNG
-// (dist/media/app/*.png). Pages reference the .webp via <picture> in production builds only.
-import { readdir } from 'node:fs/promises';
+// Astro integration: after a build, writes optimal .webp twins (full-res + 800w responsive) next
+// to every app screenshot PNG (dist/media/app/*.png) and an 800w .webp poster for the HUD demo.
+import { readdir, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+
+async function smallestWebp(sharpInstance) {
+  const [lossless, lossy] = await Promise.all([
+    sharpInstance.clone().webp({ lossless: true, effort: 6 }).toBuffer(),
+    sharpInstance.clone().webp({ quality: 82, effort: 5 }).toBuffer(),
+  ]);
+  return lossless.length <= lossy.length ? lossless : lossy;
+}
+
+async function runLimited(items, concurrency, fn) {
+  let idx = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (idx < items.length) {
+      const item = items[idx++];
+      await fn(item);
+    }
+  });
+  await Promise.all(workers);
+}
 
 export default function mediaWebp() {
   return {
     name: 'sayzap:media-webp',
     hooks: {
       'astro:build:done': async ({ dir, logger }) => {
-        const appDir = path.join(fileURLToPath(dir), 'media', 'app');
+        const root = fileURLToPath(dir);
+        const { default: sharp } = await import('sharp');
+
+        const appDir = path.join(root, 'media', 'app');
         let files = [];
         try {
           files = (await readdir(appDir)).filter((f) => f.toLowerCase().endsWith('.png'));
         } catch {
-          return; // no screenshots yet
+          // no screenshots yet
         }
-        if (!files.length) return;
-        const { default: sharp } = await import('sharp');
-        await Promise.all(
-          files.map((f) =>
-            sharp(path.join(appDir, f))
-              .webp({ quality: 82, effort: 5 })
-              .toFile(path.join(appDir, f.replace(/\.png$/i, '.webp'))),
-          ),
-        );
-        logger.info(`wrote ${files.length} .webp screenshot twin(s)`);
+
+        if (files.length) {
+          await runLimited(files, 4, async (f) => {
+            const src = path.join(appDir, f);
+            const stem = f.replace(/\.png$/i, '');
+            const [fullBuf, smallBuf] = await Promise.all([
+              smallestWebp(sharp(src)),
+              smallestWebp(sharp(src).resize({ width: 800, withoutEnlargement: true })),
+            ]);
+            await Promise.all([
+              writeFile(path.join(appDir, `${stem}.webp`), fullBuf),
+              writeFile(path.join(appDir, `${stem}-800w.webp`), smallBuf),
+            ]);
+          });
+          logger.info(`wrote ${files.length * 2} .webp screenshot variant(s)`);
+        }
+
+        const posterPng = path.join(root, 'media', 'demo', 'hud-demo-poster.png');
+        if (existsSync(posterPng)) {
+          const posterBuf = await smallestWebp(sharp(posterPng).resize({ width: 800, withoutEnlargement: true }));
+          await writeFile(path.join(root, 'media', 'demo', 'hud-demo-poster-800w.webp'), posterBuf);
+          logger.info('wrote 800w .webp HUD demo poster');
+        }
       },
     },
   };

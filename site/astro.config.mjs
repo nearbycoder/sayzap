@@ -22,6 +22,7 @@ export default defineConfig({
   base,
   trailingSlash: 'always',
   output: 'static',
+  scopedStyleStrategy: 'class',
   build: {
     format: 'directory',
     // Every page's CSS is small; inlining avoids a render-blocking request on slow connections.

@@ -101,7 +101,6 @@ const onDownload = path === url('download/');
     document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((m) => {
       if (root.dataset.theme) m.content = dark ? '#0F0E14' : '#FBF8F3';
     });
-    window.dispatchEvent(new CustomEvent('sayzap:theme', { detail: { dark } }));
   }
 
   btn?.addEventListener('click', () => {
@@ -139,12 +138,6 @@ const onDownload = path === url('download/');
     transition:
       border-color 200ms var(--ease-out),
       background-color 200ms var(--ease-out);
-  }
-  .site-header[data-scrolled] {
-    background: color-mix(in srgb, var(--bg) 86%, transparent);
-    -webkit-backdrop-filter: saturate(1.6) blur(14px);
-    backdrop-filter: saturate(1.6) blur(14px);
-    border-bottom-color: var(--line-soft);
   }
   .site-header__row {
     display: grid;
@@ -269,6 +262,12 @@ const onDownload = path === url('download/');
     .site-header {
       position: sticky;
       top: 0;
+    }
+    .site-header[data-scrolled] {
+      background: color-mix(in srgb, var(--bg) 86%, transparent);
+      -webkit-backdrop-filter: saturate(1.6) blur(14px);
+      backdrop-filter: saturate(1.6) blur(14px);
+      border-bottom-color: var(--line-soft);
     }
     .site-header__row {
       grid-template-columns: auto 1fr auto;

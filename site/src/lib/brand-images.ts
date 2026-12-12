@@ -25,7 +25,9 @@ export const ICON_SVG_SQUARE = ICON_SVG.replace('viewBox="0 0 1024 1024"', 'view
 
 export async function iconPng(svg: string, size: number, opaque = false): Promise<Buffer> {
   const img = sharp(Buffer.from(svg), { density: 300 }).resize(size, size);
-  return (opaque ? img.flatten({ background: '#7C5CFF' }) : img).png({ compressionLevel: 9 }).toBuffer();
+  return (opaque ? img.flatten({ background: '#7C5CFF' }) : img)
+    .png({ compressionLevel: 9, palette: true, quality: 95, effort: 8 })
+    .toBuffer();
 }
 
 /** Minimal ICO container holding PNG images (supported by every modern browser). */
@@ -246,7 +248,10 @@ export async function renderBrandCard(width = 1200, height = 630): Promise<Buffe
   );
 
   const svg = await satori(tree as unknown as Parameters<typeof satori>[0], { width, height, fonts: fonts() });
-  return sharp(Buffer.from(svg)).flatten({ background: '#0F0E14' }).png({ compressionLevel: 9 }).toBuffer();
+  return sharp(Buffer.from(svg))
+    .flatten({ background: '#0F0E14' })
+    .png({ compressionLevel: 9, palette: true, quality: 95, effort: 8 })
+    .toBuffer();
 }
 
 export async function ogPng(): Promise<Buffer> {

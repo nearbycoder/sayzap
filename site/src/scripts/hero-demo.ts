@@ -12,22 +12,57 @@ const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 function initDemo(demo: HTMLElement) {
-  const $ = <T extends Element = HTMLElement>(sel: string) => demo.querySelector<T>(sel)!;
-  const screen = $('[data-screen]');
+  const q = <T extends Element = HTMLElement>(sel: string) => demo.querySelector<T>(sel);
+  const raw = {
+    screen: q('[data-screen]'),
+    hud: q('[data-hud]'),
+    hudStatus: q('[data-hud-status]'),
+    hudTime: q('[data-hud-time]'),
+    hudBarsEl: q('[data-hud-bars]'),
+    caption: q('[data-caption]'),
+    captionText: q('[data-caption-text]'),
+    zapfx: q('[data-zapfx]'),
+    talk: q<HTMLButtonElement>('[data-talk]'),
+    talkLabel: q('[data-talk-label]'),
+    styleLabel: q('[data-style-label]'),
+    announcer: q('[data-announce]'),
+    micToggle: q<HTMLInputElement>('[data-mic]'),
+    micStatus: q('[data-mic-status]'),
+  };
+  if (
+    !raw.screen ||
+    !raw.hud ||
+    !raw.hudStatus ||
+    !raw.hudTime ||
+    !raw.hudBarsEl ||
+    !raw.caption ||
+    !raw.captionText ||
+    !raw.zapfx ||
+    !raw.talk ||
+    !raw.talkLabel ||
+    !raw.styleLabel ||
+    !raw.announcer ||
+    !raw.micToggle ||
+    !raw.micStatus
+  ) {
+    return;
+  }
+  const screen: HTMLElement = raw.screen;
+  const hud: HTMLElement = raw.hud;
+  const hudStatus: HTMLElement = raw.hudStatus;
+  const hudTime: HTMLElement = raw.hudTime;
+  const hudBarsEl: HTMLElement = raw.hudBarsEl;
+  const caption: HTMLElement = raw.caption;
+  const captionText: HTMLElement = raw.captionText;
+  const zapfx: HTMLElement = raw.zapfx;
+  const talk: HTMLButtonElement = raw.talk;
+  const talkLabel: HTMLElement = raw.talkLabel;
+  const styleLabel: HTMLElement = raw.styleLabel;
+  const announcer: HTMLElement = raw.announcer;
+  const micToggle: HTMLInputElement = raw.micToggle;
+  const micStatus: HTMLElement = raw.micStatus;
   const wins = [...demo.querySelectorAll<HTMLElement>('[data-win]')];
-  const hud = $('[data-hud]');
-  const hudStatus = $('[data-hud-status]');
-  const hudTime = $('[data-hud-time]');
-  const hudBars = [...$('[data-hud-bars]').children] as HTMLElement[];
-  const caption = $('[data-caption]');
-  const captionText = $('[data-caption-text]');
-  const zapfx = $('[data-zapfx]');
-  const talk = $<HTMLButtonElement>('[data-talk]');
-  const talkLabel = $('[data-talk-label]');
-  const styleLabel = $('[data-style-label]');
-  const announcer = $('[data-announce]');
-  const micToggle = $<HTMLInputElement>('[data-mic]');
-  const micStatus = $('[data-mic-status]');
+  const hudBars = [...hudBarsEl.children] as HTMLElement[];
   const radios = [...demo.querySelectorAll<HTMLInputElement>('input[name="demo-example"]')];
   const zapWord = document.querySelector<HTMLElement>('[data-zap-word]');
   const band = document.querySelector<HTMLCanvasElement>('[data-bgwave]');
@@ -42,6 +77,7 @@ function initDemo(demo: HTMLElement) {
   let wordIdx = 0;
   let advanceOnPress = false;
   let timer = 0;
+  let tapTimer = 0;
   let lastInputAt = 0;
 
   // Waveform energy
@@ -50,8 +86,8 @@ function initDemo(demo: HTMLElement) {
   let burst = 0; // zap spike
 
   const busy = () => phase !== 'idle' && phase !== 'done';
-  const activeWin = () => wins.find((w) => w.dataset.win === ex.id)!;
-  const target = () => activeWin().querySelector<HTMLElement>('[data-target]')!;
+  const activeWin = () => wins.find((w) => w.dataset.win === ex.id) ?? wins[0];
+  const target = () => activeWin()?.querySelector<HTMLElement>('[data-target]') ?? null;
   const caret = () => {
     const c = document.createElement('span');
     c.className = 'caret';
@@ -65,7 +101,7 @@ function initDemo(demo: HTMLElement) {
     wins.forEach((w) => w.toggleAttribute('data-active', w.dataset.win === ex.id));
     styleLabel.textContent = ex.style;
     radios.forEach((r) => (r.checked = r.value === ex.id));
-    target().replaceChildren(caret());
+    target()?.replaceChildren(caret());
   }
 
   function setHud(state: 'idle' | 'hidden' | 'listening' | 'working' | 'done', status?: string, time?: string) {
@@ -86,9 +122,9 @@ function initDemo(demo: HTMLElement) {
     w.className = tk.filler ? 'w w--filler' : 'w';
     w.textContent = tk.raw.replace(/[,.:?!()]/g, '');
     captionText.append(w, ' ');
-    while (captionText.childElementCount > 14) {
-      captionText.firstElementChild!.nextSibling?.remove(); // its trailing space
-      captionText.firstElementChild!.remove();
+    while (captionText.childElementCount > 14 && captionText.firstElementChild) {
+      captionText.firstElementChild.nextSibling?.remove(); // its trailing space
+      captionText.firstElementChild.remove();
     }
     speech = 0.55 + Math.random() * 0.45;
   }
@@ -173,6 +209,7 @@ function initDemo(demo: HTMLElement) {
 
   function renderFinal() {
     const t = target();
+    if (!t) return;
     if (ex.rewrite) {
       t.replaceChildren(withCaret(renderRewrite()));
     } else {
@@ -188,6 +225,7 @@ function initDemo(demo: HTMLElement) {
   function finishNow() {
     run++;
     clearInterval(timer);
+    clearTimeout(tapTimer);
     renderFinal();
     caption.removeAttribute('data-on');
     caption.classList.remove('is-flying');
@@ -199,12 +237,13 @@ function initDemo(demo: HTMLElement) {
 
   function press() {
     if (phase === 'listening') return;
+    clearTimeout(tapTimer);
     if (busy()) finishNow();
     if (advanceOnPress) {
       const i = EXAMPLES.indexOf(ex);
       showExample(EXAMPLES[(i + 1) % EXAMPLES.length]);
     } else {
-      target().replaceChildren(caret());
+      target()?.replaceChildren(caret());
     }
     advanceOnPress = false;
     run++;
@@ -239,6 +278,7 @@ function initDemo(demo: HTMLElement) {
     // ZAP — text lands at the cursor.
     phase = 'zapping';
     const t = target();
+    if (!t) return;
     const sr = screen.getBoundingClientRect();
     const cr = (t.querySelector('.caret') ?? t).getBoundingClientRect();
     const capRect = caption.getBoundingClientRect();
@@ -250,13 +290,11 @@ function initDemo(demo: HTMLElement) {
     zapfx.style.left = `${cr.left - sr.left + 6}px`;
     zapfx.style.top = `${cr.top - sr.top + cr.height / 2}px`;
     zapfx.classList.remove('is-on');
+    zapWord?.classList.remove('is-zapped');
+    // Single reflow to restart both CSS keyframe animations together.
     void zapfx.offsetWidth;
     zapfx.classList.add('is-on');
-    if (zapWord) {
-      zapWord.classList.remove('is-zapped');
-      void zapWord.offsetWidth;
-      zapWord.classList.add('is-zapped');
-    }
+    zapWord?.classList.add('is-zapped');
     burst = 1;
     kick();
     await wait(reduceMotion.matches ? 250 : 520);
@@ -274,7 +312,9 @@ function initDemo(demo: HTMLElement) {
     }
     await wait(reduceMotion.matches ? 700 : 480);
     if (id !== run) return;
-    fillers.forEach((s) => (s.style.maxWidth = `${s.offsetWidth}px`));
+    // Batch all width reads before writing max-width to avoid interleaved layout thrash.
+    const widths = fillers.map((s) => s.offsetWidth);
+    fillers.forEach((s, idx) => (s.style.maxWidth = `${widths[idx]}px`));
     void said.offsetWidth;
     fillers.forEach((s) => s.classList.add('is-gone'));
     await wait(reduceMotion.matches ? 0 : 320);
@@ -290,7 +330,7 @@ function initDemo(demo: HTMLElement) {
     // The last kept word shouldn't carry a dangling space before the caret.
     const kept = said.querySelectorAll<HTMLElement>('.tk');
     const last = kept[kept.length - 1];
-    if (last) last.textContent = last.textContent!.replace(/\s+$/, '');
+    if (last && last.textContent) last.textContent = last.textContent.replace(/\s+$/, '');
 
     if (ex.rewrite) {
       await wait(reduceMotion.matches ? 500 : 650);
@@ -337,7 +377,13 @@ function initDemo(demo: HTMLElement) {
     lastInputAt = performance.now();
     press();
     // Enter is a "tap": play the whole example.
-    if (e.key === 'Enter') setTimeout(() => void release(), 650);
+    if (e.key === 'Enter') {
+      const tapRun = run;
+      clearTimeout(tapTimer);
+      tapTimer = window.setTimeout(() => {
+        if (tapRun === run) void release();
+      }, 650);
+    }
   });
   talk.addEventListener('keyup', (e) => {
     if (e.key !== ' ') return;
@@ -351,7 +397,11 @@ function initDemo(demo: HTMLElement) {
     e.preventDefault();
     if (performance.now() - lastInputAt < 400) return;
     press();
-    setTimeout(() => void release(), 650);
+    const tapRun = run;
+    clearTimeout(tapTimer);
+    tapTimer = window.setTimeout(() => {
+      if (tapRun === run) void release();
+    }, 650);
   });
 
   radios.forEach((r) =>
@@ -409,12 +459,13 @@ function initDemo(demo: HTMLElement) {
 
   // ---------- Waveforms (HUD bars + the hero sound band) ----------
   const bg = band ? new SoundBand(band) : null;
-  let heroVisible = true;
+  let demoVisible = true;
+  let bandVisible = true;
   let raf = 0;
   let last = 0;
   const hudOn = () => hud.dataset.state !== 'hidden';
   const animate = () => !reduceMotion.matches || mic.active;
-  const shouldRun = () => !document.hidden && animate() && (heroVisible || hudOn() || mic.active);
+  const shouldRun = () => !document.hidden && animate() && ((demoVisible && hudOn()) || bandVisible || mic.active);
 
   function noise(i: number, t: number) {
     return 0.5 + 0.5 * Math.sin(t * 0.013 + i * 1.7) * Math.sin(t * 0.0071 + i * 0.93);
@@ -433,10 +484,10 @@ function initDemo(demo: HTMLElement) {
       tgt = phase === 'listening' || phase === 'finishing' ? Math.max(0.16, speech) : 0.05;
     }
     burst *= Math.pow(0.93, dt / 16);
-    level += (tgt - level) * 0.28;
+    level += (tgt - level) * (1 - Math.pow(0.72, dt / 16));
     const energy = Math.min(1, level + burst * 0.85);
 
-    if (hudOn()) {
+    if (demoVisible && hudOn()) {
       const n = hudBars.length;
       const mid = (n - 1) / 2;
       const state = hud.dataset.state;
@@ -459,7 +510,7 @@ function initDemo(demo: HTMLElement) {
       }
     }
     if (talk.hasAttribute('data-pressed') || mic.active) talk.style.setProperty('--lvl', energy.toFixed(3));
-    bg?.draw(now, energy);
+    if (bandVisible) bg?.draw(now, energy);
     if (shouldRun()) raf = requestAnimationFrame(frame);
   }
 
@@ -485,14 +536,19 @@ function initDemo(demo: HTMLElement) {
     bg?.draw(0, 0.25, true);
   }
 
+  new IntersectionObserver(([e]) => {
+    demoVisible = e.isIntersecting;
+    kick();
+  }).observe(demo);
+
   if (band) {
     new IntersectionObserver(([e]) => {
-      heroVisible = e.isIntersecting;
+      bandVisible = e.isIntersecting;
       kick();
     }).observe(band);
-    new ResizeObserver(() => {
-      bg?.resize();
-      if (!raf) bg?.draw(performance.now(), level, !animate());
+    new ResizeObserver(([entry]) => {
+      bg?.resize(entry.contentRect.width, entry.contentRect.height);
+      if (!raf && bandVisible) bg?.draw(performance.now(), level, !animate());
     }).observe(band);
   }
   document.addEventListener('visibilitychange', kick);
@@ -502,22 +558,21 @@ function initDemo(demo: HTMLElement) {
 
 /** The full-width sound band under the hero: rounded bars in the Volt → Pop → Zap gradient. */
 class SoundBand {
-  private ctx: CanvasRenderingContext2D;
+  private ctx: CanvasRenderingContext2D | null;
   private w = 0;
   private h = 0;
   private dpr = 1;
   private grad: CanvasGradient | null = null;
 
   constructor(private canvas: HTMLCanvasElement) {
-    this.ctx = canvas.getContext('2d')!;
-    this.resize();
+    this.ctx = canvas.getContext('2d');
   }
 
-  resize() {
-    const r = this.canvas.getBoundingClientRect();
+  resize(cssWidth: number, cssHeight: number) {
+    if (!this.ctx || cssWidth <= 0 || cssHeight <= 0) return;
     this.dpr = Math.min(2, window.devicePixelRatio || 1);
-    this.w = Math.max(1, Math.round(r.width * this.dpr));
-    this.h = Math.max(1, Math.round(r.height * this.dpr));
+    this.w = Math.max(1, Math.round(cssWidth * this.dpr));
+    this.h = Math.max(1, Math.round(cssHeight * this.dpr));
     this.canvas.width = this.w;
     this.canvas.height = this.h;
     this.grad = this.ctx.createLinearGradient(0, 0, this.w, 0);
@@ -528,8 +583,8 @@ class SoundBand {
 
   draw(t: number, energy: number, still = false) {
     const { ctx, w, h, dpr } = this;
+    if (!ctx || !this.grad || w <= 0 || h <= 0) return;
     ctx.clearRect(0, 0, w, h);
-    if (!this.grad) return;
     const bw = 6 * dpr;
     const step = bw + 7 * dpr;
     const n = Math.ceil(w / step) + 1;

@@ -144,27 +144,33 @@ const breakdown = (p: (typeof PLANS)[number], m: number) =>
       const y = m / 12;
       return Number.isInteger(y) ? `${m} months (${y} year${y > 1 ? 's' : ''})` : `${m} month${m > 1 ? 's' : ''}`;
     };
+    const planRows = PLANS.filter((p) => p.id !== 'sayzap')
+      .map((plan) => {
+        const row = root.querySelector<HTMLElement>(`[data-plan="${plan.id}"]`);
+        const low = row?.querySelector<HTMLElement>('[data-low]');
+        const high = row?.querySelector<HTMLElement>('[data-high]');
+        const val = row?.querySelector<HTMLElement>('[data-val]');
+        const note = row?.querySelector<HTMLElement>('[data-note]');
+        return low && high && val && note ? { plan, low, high, val, note } : null;
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+
     const update = () => {
       const m = Number(range.value);
       out.textContent = `${m} month${m > 1 ? 's' : ''}`;
       range.setAttribute('aria-valuetext', label(m));
       range.style.setProperty('--p', `${((m - 1) / 35) * 100}%`);
-      for (const plan of PLANS) {
-        if (plan.id === 'sayzap') continue;
-        const row = root.querySelector<HTMLElement>(`[data-plan="${plan.id}"]`);
-        if (!row) continue;
+      for (const { plan, low, high, val, note } of planRows) {
         const r = planRange(plan, m);
-        row.querySelector<HTMLElement>('[data-low]')!.style.width = pct(r.low);
-        row.querySelector<HTMLElement>('[data-high]')!.style.width = pct(r.high);
-        row.querySelector<HTMLElement>('[data-val]')!.textContent =
-          r.low === r.high ? usd(r.low) : `${usd(r.low)}–${usd(r.high)}`;
-        row.querySelector<HTMLElement>('[data-note]')!.textContent = plan.options
-          .map((o) => `${o.label} ${usd(o.cost(m))}`)
-          .join(' · ');
+        low.style.width = pct(r.low);
+        high.style.width = pct(r.high);
+        val.textContent = r.low === r.high ? usd(r.low) : `${usd(r.low)}–${usd(r.high)}`;
+        note.textContent = plan.options.map((o) => `${o.label} ${usd(o.cost(m))}`).join(' · ');
       }
     };
     range.addEventListener('input', update);
-    update();
+    // Only recompute on load if the browser restored a non-default slider position (e.g. bfcache).
+    if (Number(range.value) !== 36) update();
   }
 </script>
 
@@ -401,7 +407,7 @@ const breakdown = (p: (typeof PLANS)[number], m: number) =>
     top: 0;
     bottom: 0;
     border-radius: 0 4px 4px 0;
-    transition: width 420ms var(--ease-spring);
+    transition: width 220ms var(--ease-out);
   }
   .crow__high {
     background: var(--c-high);

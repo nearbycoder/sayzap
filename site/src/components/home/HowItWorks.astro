@@ -109,6 +109,7 @@ import SectionHead from '../SectionHead.astro';
   }
 
   .cap {
+    position: relative;
     display: inline-grid;
     place-items: center;
     align-content: center;
@@ -123,8 +124,19 @@ import SectionHead from '../SectionHead.astro';
     font-weight: 800;
     font-size: 1.35rem;
     line-height: 1;
-    box-shadow: 0 6px 0 var(--ink);
+    box-shadow: 0 5px 0 var(--ink);
     animation: press 2.4s var(--ease-out) infinite;
+    overflow: hidden;
+    isolation: isolate;
+  }
+  .cap::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--zap);
+    opacity: 0;
+    animation: press-lit 2.4s var(--ease-out) infinite;
   }
   .cap small {
     font-family: var(--font-mono);
@@ -137,7 +149,8 @@ import SectionHead from '../SectionHead.astro';
   .cap--wide {
     min-width: 96px;
   }
-  .cap + .or + .cap {
+  .cap + .or + .cap,
+  .cap + .or + .cap::before {
     animation-delay: 1.2s;
   }
   .or {
@@ -148,13 +161,20 @@ import SectionHead from '../SectionHead.astro';
     0%,
     100% {
       transform: none;
-      box-shadow: 0 6px 0 var(--ink);
     }
     12%,
     40% {
-      transform: translateY(5px);
-      box-shadow: 0 1px 0 var(--ink);
-      background: var(--zap);
+      transform: translateY(4px);
+    }
+  }
+  @keyframes press-lit {
+    0%,
+    100% {
+      opacity: 0;
+    }
+    12%,
+    40% {
+      opacity: 1;
     }
   }
 
@@ -238,6 +258,7 @@ import SectionHead from '../SectionHead.astro';
   }
   @media (prefers-reduced-motion: reduce) {
     .cap,
+    .cap::before,
     .fx-caret {
       animation: none;
     }

@@ -20,11 +20,11 @@ import path from 'node:path';
 const argv = process.argv.slice(2);
 const arg = (name, dflt) => {
   const i = argv.indexOf(`--${name}`);
-  return i >= 0 ? argv[i + 1] : dflt;
+  return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt;
 };
 const BASE = arg('base', 'http://localhost:4322/sayzap-site/').replace(/\/?$/, '/');
 const PAGES = arg('pages', ',download/,changelog/,privacy/').split(',');
-const RUNS = Number(arg('runs', '1'));
+const RUNS = Math.max(1, Math.floor(Number(arg('runs', '1')) || 1));
 const CHROME =
   process.env.CHROME_PATH ||
   (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : undefined);
@@ -33,15 +33,15 @@ const CATS = ['performance', 'accessibility', 'best-practices', 'seo'];
 
 await mkdir(OUT, { recursive: true });
 const rows = [];
-for (const page of PAGES) {
-  for (const formFactor of ['mobile', 'desktop']) {
-    const runs = [];
-    for (let r = 0; r < RUNS; r++) {
-      const chrome = await chromeLauncher.launch({
-        chromePath: CHROME,
-        chromeFlags: ['--headless=new', '--no-first-run', '--no-default-browser-check'],
-      });
-      try {
+const chrome = await chromeLauncher.launch({
+  chromePath: CHROME,
+  chromeFlags: ['--headless=new', '--no-first-run', '--no-default-browser-check'],
+});
+try {
+  for (const page of PAGES) {
+    for (const formFactor of ['mobile', 'desktop']) {
+      const runs = [];
+      for (let r = 0; r < RUNS; r++) {
         const result = await lighthouse(
           BASE + page,
           { port: chrome.port, output: ['json', 'html'], logLevel: 'error', onlyCategories: CATS },
@@ -53,8 +53,15 @@ for (const page of PAGES) {
         await writeFile(path.join(OUT, `${name}.json`), result.report[0]);
         const score = Object.fromEntries(CATS.map((c) => [c, Math.round((lhr.categories[c]?.score ?? 0) * 100)]));
         const failing = Object.values(lhr.audits)
-          .filter((a) => a.score !== null && a.score < 1 && a.scoreDisplayMode === 'binary')
-          .map((a) => a.id);
+          .filter(
+            (a) =>
+              a.score !== null &&
+              a.score < 1 &&
+              a.scoreDisplayMode !== 'notApplicable' &&
+              a.scoreDisplayMode !== 'informative' &&
+              a.scoreDisplayMode !== 'manual',
+          )
+          .map((a) => `${a.id}(${Math.round(a.score * 100)})`);
         const m = lhr.audits;
         runs.push({
           ...score,
@@ -65,14 +72,14 @@ for (const page of PAGES) {
           si: m['speed-index']?.displayValue,
           failing,
         });
-      } finally {
-        await chrome.kill();
       }
+      runs.sort((a, b) => a.performance - b.performance);
+      const median = runs[Math.floor(runs.length / 2)];
+      rows.push({ page: `/${page}`, formFactor, ...median });
     }
-    runs.sort((a, b) => a.performance - b.performance);
-    const median = runs[Math.floor(runs.length / 2)];
-    rows.push({ page: `/${page}`, formFactor, ...median });
   }
+} finally {
+  await chrome.kill();
 }
 
 console.log('\nPage         Form     Perf  A11y  BP   SEO   FCP      LCP      TBT     CLS    SI');

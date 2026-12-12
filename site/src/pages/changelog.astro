@@ -58,7 +58,7 @@ const slug = (v: string) => `v${v.replace(/[^a-z0-9]+/gi, '-')}`;
                 <div class="rel__sec" style={`--tone:${s.tone}`}>
                   <h3 class="rel__sech label">{s.label}</h3>
                   <ul>
-                    {e.changes[s.key]!.map((item) => (
+                    {(e.changes[s.key] ?? []).map((item) => (
                       <li>{item}</li>
                     ))}
                   </ul>
