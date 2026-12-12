@@ -10,7 +10,15 @@ exe=sayzap-engine; [[ -f "$src/sayzap-engine.exe" ]] && exe=sayzap-engine.exe
 cp "$src/$exe" "$dest/"
 outs=("$src"/build/llama-cpp-sys-2-*/out)
 out=""
-for o in "${outs[@]}"; do [[ -d "$o/backends" ]] && out="$o"; done
+if (( ${#outs[@]} > 0 )); then
+  # Pick the newest out dir with backends/ so stale hashes after dependency bumps are ignored.
+  while IFS= read -r o; do
+    if [[ -d "$o/backends" ]]; then
+      out="$o"
+      break
+    fi
+  done < <(ls -dt "${outs[@]}")
+fi
 if [[ -n "$out" ]]; then
   libs=()
   for dir in "$out/lib" "$out/bin" "$out/build/bin" "$out/build/bin/Release"; do

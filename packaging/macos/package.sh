@@ -23,6 +23,9 @@ done
 VERSION=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)"/\1/')
 BUILD=${SAYZAP_BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}
 APP="$OUT/Sayzap.app"
+ICONSET="$OUT/Sayzap.iconset"
+STAGE="$OUT/dmg-stage"
+trap 'rm -rf "$ICONSET" "$STAGE"' EXIT
 mkdir -p "$OUT"
 
 build_arch() {
@@ -56,7 +59,6 @@ for bin in sayzap sayzap-engine; do
 done
 
 # Icon
-ICONSET="$OUT/Sayzap.iconset"
 rm -rf "$ICONSET"; mkdir -p "$ICONSET"
 for s in 16 32 128 256 512; do
   cp "assets/icons/icon-$s.png" "$ICONSET/icon_${s}x${s}.png"
@@ -67,7 +69,12 @@ rm -rf "$ICONSET"
 
 # Bundled resources: the voice-activity model and license texts.
 cp crates/sayzap/resources/ggml-silero-v6.2.0.bin "$APP/Contents/Resources/"
-python3 scripts/release/rust-licenses.py --target aarch64-apple-darwin --out "$APP/Contents/Resources/licenses/RUST_CRATES.md"
+if [[ $ARCH == universal ]]; then
+  python3 scripts/release/rust-licenses.py --target aarch64-apple-darwin --out "$APP/Contents/Resources/licenses/RUST_CRATES.md"
+  python3 scripts/release/rust-licenses.py --target x86_64-apple-darwin --out /dev/null
+else
+  python3 scripts/release/rust-licenses.py --target "$(rustc -vV | sed -n 's/host: //p')" --out "$APP/Contents/Resources/licenses/RUST_CRATES.md"
+fi
 cp THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/licenses/"
 cp crates/sayzap-whisper-sys/vendor/whisper.cpp/LICENSE "$APP/Contents/Resources/licenses/whisper.cpp-LICENSE.txt"
 cp crates/sayzap/assets/fonts/OFL-*.txt "$APP/Contents/Resources/licenses/"
@@ -93,7 +100,6 @@ codesign --verify --deep --strict "$APP"
 
 echo "==> dmg"
 DMG="$OUT/Sayzap-macOS-$ARCH.dmg"
-STAGE="$OUT/dmg-stage"
 rm -rf "$STAGE" "$DMG"; mkdir -p "$STAGE"
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"

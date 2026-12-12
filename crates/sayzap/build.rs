@@ -7,8 +7,8 @@ fn main() {
         res.set_icon("../../assets/icons/sayzap.ico");
         res.set("ProductName", "Sayzap");
         res.set("FileDescription", "Sayzap — on-device dictation");
-        res.set("CompanyName", "Sayzap");
-        res.set("LegalCopyright", "© 2026 Sayzap");
+        res.set("CompanyName", "nearbycoder");
+        res.set("LegalCopyright", "© 2026 nearbycoder and contributors (MIT)");
         if let Err(e) = res.compile() {
             println!("cargo:warning=couldn't embed the Windows icon: {e}");
         }

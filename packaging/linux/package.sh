@@ -52,12 +52,20 @@ install_shared() {
   done
 }
 
+STAGE="$OUT/payload-stage"
+DEB="$OUT/deb-root"
+APPDIR="$OUT/Sayzap.AppDir"
+trap 'rm -rf "$STAGE" "$DEB" "$APPDIR"' EXIT
+
+echo "==> staging payload"
+rm -rf "$STAGE"
+stage_payload "$STAGE"
+
 # ---------------------------------------------------------------- .deb
 echo "==> deb"
-DEB="$OUT/deb-root"
 rm -rf "$DEB"
-stage_payload "$DEB/opt/sayzap"
-mkdir -p "$DEB/usr/bin"
+mkdir -p "$DEB/opt/sayzap" "$DEB/usr/bin"
+cp -a "$STAGE/." "$DEB/opt/sayzap/"
 ln -s /opt/sayzap/sayzap "$DEB/usr/bin/sayzap"
 install_shared "$DEB" "/opt/sayzap/sayzap %U"
 mkdir -p "$DEB/DEBIAN"
@@ -70,7 +78,7 @@ Section: utils
 Priority: optional
 Architecture: amd64
 Installed-Size: $INSTALLED
-Depends: libc6 (>= 2.35), libgcc-s1, libstdc++6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libasound2 | libasound2t64, libx11-6, libxcursor1, libxi6, libxrandr2
+Depends: libc6 (>= 2.35), libgcc-s1, libstdc++6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libasound2 | libasound2t64, libx11-6, libxcursor1, libxi6, libxrandr2, libxtst6
 Recommends: libvulkan1, mesa-vulkan-drivers, xdg-desktop-portal
 Maintainer: nearbycoder <10525357+nearbycoder@users.noreply.github.com>
 Homepage: https://nearbycoder.github.io/sayzap-site/
@@ -93,10 +101,9 @@ rm -rf "$DEB"
 
 # ---------------------------------------------------------------- AppImage
 echo "==> AppImage"
-APPDIR="$OUT/Sayzap.AppDir"
 rm -rf "$APPDIR"
-stage_payload "$APPDIR/usr/lib/sayzap"
-mkdir -p "$APPDIR/usr/bin"
+mkdir -p "$APPDIR/usr/lib/sayzap" "$APPDIR/usr/bin"
+cp -a "$STAGE/." "$APPDIR/usr/lib/sayzap/"
 ln -s ../lib/sayzap/sayzap "$APPDIR/usr/bin/sayzap"
 install_shared "$APPDIR" "sayzap %U"
 cp "$APPDIR/usr/share/applications/$APPID.desktop" "$APPDIR/$APPID.desktop"
@@ -110,9 +117,10 @@ EOF
 chmod +x "$APPDIR/AppRun"
 TOOL="$OUT/appimagetool"
 if [[ ! -x "$TOOL" ]]; then
-  curl -sSL -o "$TOOL" "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
-  chmod +x "$TOOL"
+  curl -fsSL --retry 3 --retry-delay 2 -o "$TOOL.part" "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+  chmod +x "$TOOL.part"
+  mv "$TOOL.part" "$TOOL"
 fi
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" --no-appstream "$APPDIR" "$OUT/Sayzap-Linux-x86_64.AppImage"
-rm -rf "$APPDIR"
+rm -rf "$APPDIR" "$STAGE"
 ls -la "$OUT"/Sayzap-Linux-*
