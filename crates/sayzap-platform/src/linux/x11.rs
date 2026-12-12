@@ -207,7 +207,7 @@ pub fn watch(spec: &HotkeySpec, sink: Sender<KeyInput>) -> Result<WatchHandle, W
                             keymap = km;
                         }
                     }
-                    Event::XinputRawKeyPress(e) | Event::XinputRawKeyRelease(e) => {
+                    Event::XinputRawKeyPress(ref e) | Event::XinputRawKeyRelease(ref e) => {
                         let pressed = matches!(event, Event::XinputRawKeyPress(_));
                         let keycode = e.detail as u8;
                         let was = down[keycode as usize];
