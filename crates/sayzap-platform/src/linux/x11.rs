@@ -1,7 +1,6 @@
-//! X11: global key watching with XInput2 raw events (no grabs, so the key still works normally),
-//! typing with XTest, and the active window's class/title.
+//! X11: event-driven global key watching with XInput2 raw events (no grabs, zero idle polling),
+//! typing with XTest, and pipelined active-window queries.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -9,7 +8,9 @@ use crossbeam_channel::Sender;
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 use x11rb::protocol::xinput::{self, ConnectionExt as _};
-use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, Window};
+use x11rb::protocol::xproto::{
+    AtomEnum, CLIENT_MESSAGE_EVENT, ClientMessageData, ClientMessageEvent, ConnectionExt as _, CreateWindowAux, EventMask, Window, WindowClass,
+};
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
@@ -27,6 +28,8 @@ const XK_SUPER_R: u32 = 0xffec;
 const XK_ISO_LEVEL3_SHIFT: u32 = 0xfe03; // AltGr on many layouts
 const XK_META_L: u32 = 0xffe7;
 const XK_META_R: u32 = 0xffe8;
+/// Physical evdev KEY_V (47) + X11 offset (8) = 55; fallback for non-Latin primary layouts.
+const PHYSICAL_V_KEYCODE: u8 = 55;
 
 fn modifier_keysyms(m: Modifier) -> &'static [u32] {
     match m {
@@ -40,6 +43,13 @@ fn modifier_keysyms(m: Modifier) -> &'static [u32] {
         Modifier::LeftMeta => &[XK_SUPER_L],
         Modifier::Fn => &[],
     }
+}
+
+fn is_any_modifier_keysym(sym: u32) -> bool {
+    matches!(
+        sym,
+        XK_SHIFT_L | XK_SHIFT_R | XK_CONTROL_L | XK_CONTROL_R | XK_ALT_L | XK_ALT_R | XK_SUPER_L | XK_SUPER_R | XK_ISO_LEVEL3_SHIFT | XK_META_L | XK_META_R
+    )
 }
 
 fn key_keysym(key: &Key) -> Option<u32> {
@@ -65,23 +75,48 @@ impl Keymap {
     pub fn load(conn: &RustConnection) -> Option<Self> {
         let setup = conn.setup();
         let min = setup.min_keycode;
-        let count = setup.max_keycode - min + 1;
+        let max = setup.max_keycode;
+        if max < min {
+            return None;
+        }
+        let count = (max as u16 - min as u16 + 1).min(255) as u8;
         let reply = conn.get_keyboard_mapping(min, count).ok()?.reply().ok()?;
-        Some(Self { min, per: reply.keysyms_per_keycode as usize, syms: reply.keysyms })
+        let per = reply.keysyms_per_keycode as usize;
+        if per == 0 || reply.syms_count_invalid(per) {
+            return None;
+        }
+        Some(Self { min, per, syms: reply.keysyms })
     }
 
     pub fn keysyms_of(&self, keycode: u8) -> &[u32] {
-        let i = (keycode.saturating_sub(self.min)) as usize * self.per;
+        let Some(rel) = keycode.checked_sub(self.min) else { return &[] };
+        let i = rel as usize * self.per;
         self.syms.get(i..i + self.per).unwrap_or(&[])
     }
 
     /// (keycode, needs shift) for a keysym on levels 0–1.
     pub fn find(&self, keysym: u32) -> Option<(u8, bool)> {
-        for (i, chunk) in self.syms.chunks(self.per.max(1)).enumerate() {
+        if self.per == 0 {
+            return None;
+        }
+        for (i, chunk) in self.syms.chunks(self.per).enumerate() {
             for (level, &s) in chunk.iter().take(2).enumerate() {
                 if s == keysym {
-                    return Some((self.min + i as u8, level == 1));
+                    return Some((self.min.wrapping_add(i as u8), level == 1));
                 }
+            }
+        }
+        None
+    }
+
+    /// Searches all shift/group levels (useful for finding Latin `'v'` on non-Latin primary layouts).
+    pub fn find_any_level(&self, keysym: u32) -> Option<u8> {
+        if self.per == 0 {
+            return None;
+        }
+        for (i, chunk) in self.syms.chunks(self.per).enumerate() {
+            if chunk.contains(&keysym) {
+                return Some(self.min.wrapping_add(i as u8));
             }
         }
         None
@@ -89,8 +124,22 @@ impl Keymap {
 
     /// A keycode with no symbols, usable for temporary remapping.
     pub fn spare(&self) -> Option<u8> {
-        let max = self.min as usize + self.syms.len() / self.per.max(1) - 1;
+        if self.per == 0 || self.syms.len() < self.per {
+            return None;
+        }
+        let n_codes = self.syms.len() / self.per;
+        let max = self.min as usize + n_codes - 1;
         (self.min as usize..=max).rev().map(|k| k as u8).find(|&k| self.keysyms_of(k).iter().all(|&s| s == 0))
+    }
+}
+
+trait ReplyExt {
+    fn syms_count_invalid(&self, per: usize) -> bool;
+}
+
+impl ReplyExt for x11rb::protocol::xproto::GetKeyboardMappingReply {
+    fn syms_count_invalid(&self, per: usize) -> bool {
+        self.keysyms.is_empty() || !self.keysyms.len().is_multiple_of(per)
     }
 }
 
@@ -100,7 +149,7 @@ pub fn watch(spec: &HotkeySpec, sink: Sender<KeyInput>) -> Result<WatchHandle, W
         .map_err(|e| WatchError::Failed(e.to_string()))?
         .reply()
         .map_err(|_| WatchError::Unsupported("the X server lacks XInput 2".into()))?;
-    let keymap = Keymap::load(&conn).ok_or_else(|| WatchError::Failed("couldn't read the keymap".into()))?;
+    let mut keymap = Keymap::load(&conn).ok_or_else(|| WatchError::Failed("couldn't read the keymap".into()))?;
     let (targets, mods): (Vec<u32>, Option<Mods>) = match spec {
         HotkeySpec::Modifier(m) => {
             let syms = modifier_keysyms(*m);
@@ -115,61 +164,139 @@ pub fn watch(spec: &HotkeySpec, sink: Sender<KeyInput>) -> Result<WatchHandle, W
     let mask = xinput::XIEventMask::RAW_KEY_PRESS | xinput::XIEventMask::RAW_KEY_RELEASE;
     conn.xinput_xi_select_events(root, &[xinput::EventMask { deviceid: xinput::Device::ALL_MASTER.into(), mask: vec![mask] }])
         .map_err(|e| WatchError::Failed(e.to_string()))?;
+    // Unmapped 1×1 InputOnly window used solely to receive a ClientMessage wake on Drop so the
+    // event loop blocks in `wait_for_event()` with 0 Hz idle CPU usage.
+    let wake_win = conn.generate_id().map_err(|e| WatchError::Failed(e.to_string()))?;
+    conn.create_window(
+        x11rb::COPY_DEPTH_FROM_PARENT,
+        wake_win,
+        root,
+        0,
+        0,
+        1,
+        1,
+        0,
+        WindowClass::INPUT_ONLY,
+        x11rb::COPY_FROM_PARENT,
+        &CreateWindowAux::new(),
+    )
+    .map_err(|e| WatchError::Failed(e.to_string()))?;
     conn.flush().map_err(|e| WatchError::Failed(e.to_string()))?;
+
+    let conn = Arc::new(conn);
     let stop = Arc::new(AtomicBool::new(false));
+    let conn_thread = Arc::clone(&conn);
     let stop_thread = Arc::clone(&stop);
-    std::thread::Builder::new()
+    let join = std::thread::Builder::new()
         .name("hotkey-xi2".into())
         .spawn(move || {
             let mut held = false;
-            let mut down: HashMap<u32, bool> = HashMap::new();
-            while !stop_thread.load(Ordering::Relaxed) {
-                let event = match conn.poll_for_event() {
-                    Ok(Some(e)) => e,
-                    Ok(None) => {
-                        std::thread::sleep(std::time::Duration::from_millis(5));
-                        continue;
-                    }
+            let mut down = [false; 256];
+            while !stop_thread.load(Ordering::Acquire) {
+                let event = match conn_thread.wait_for_event() {
+                    Ok(e) => e,
                     Err(_) => break,
                 };
-                let (keycode, pressed) = match event {
-                    Event::XinputRawKeyPress(e) => (e.detail, true),
-                    Event::XinputRawKeyRelease(e) => (e.detail, false),
-                    _ => continue,
-                };
-                let syms = keymap.keysyms_of(keycode as u8);
-                let sym = syms.first().copied().unwrap_or(0);
-                let was = down.insert(sym, pressed).unwrap_or(false);
-                let t = now_ms();
-                let is_target = syms.iter().take(2).any(|s| targets.contains(s));
-                let current = Mods {
-                    ctrl: *down.get(&XK_CONTROL_L).unwrap_or(&false) || *down.get(&XK_CONTROL_R).unwrap_or(&false),
-                    alt: *down.get(&XK_ALT_L).unwrap_or(&false) || *down.get(&XK_ALT_R).unwrap_or(&false),
-                    shift: *down.get(&XK_SHIFT_L).unwrap_or(&false) || *down.get(&XK_SHIFT_R).unwrap_or(&false),
-                    meta: *down.get(&XK_SUPER_L).unwrap_or(&false) || *down.get(&XK_SUPER_R).unwrap_or(&false),
-                };
-                if is_target && mods.is_none_or(|m| !pressed || m == current) {
-                    if pressed && !held {
-                        held = true;
-                        let _ = sink.send(KeyInput::Down(t));
-                    } else if !pressed && held {
-                        held = false;
-                        let _ = sink.send(KeyInput::Up(t));
+                if stop_thread.load(Ordering::Acquire) {
+                    break;
+                }
+                match event {
+                    Event::ClientMessage(ev) if ev.window == wake_win => break,
+                    Event::MappingNotify(_) => {
+                        if let Some(km) = Keymap::load(&conn_thread) {
+                            keymap = km;
+                        }
                     }
-                } else if pressed && !was {
-                    let _ = sink.send(if sym == XK_ESCAPE { KeyInput::Escape(t) } else { KeyInput::Other(t) });
+                    Event::XinputRawKeyPress(e) | Event::XinputRawKeyRelease(e) => {
+                        let pressed = matches!(event, Event::XinputRawKeyPress(_));
+                        let keycode = e.detail as u8;
+                        let was = down[keycode as usize];
+                        down[keycode as usize] = pressed;
+                        let syms = keymap.keysyms_of(keycode);
+                        let sym = syms.first().copied().unwrap_or(0);
+                        let is_target = syms.iter().take(2).any(|s| targets.contains(s));
+                        let mut current = Mods::default();
+                        for (kc, &is_down) in down.iter().enumerate() {
+                            if !is_down {
+                                continue;
+                            }
+                            for &s in keymap.keysyms_of(kc as u8).iter().take(2) {
+                                match s {
+                                    XK_CONTROL_L | XK_CONTROL_R => current.ctrl = true,
+                                    XK_ALT_L | XK_ALT_R | XK_ISO_LEVEL3_SHIFT | XK_META_L => current.alt = true,
+                                    XK_SHIFT_L | XK_SHIFT_R => current.shift = true,
+                                    XK_SUPER_L | XK_SUPER_R | XK_META_R => current.meta = true,
+                                    _ => {}
+                                }
+                            }
+                        }
+                        if is_target && mods.is_none_or(|m| !pressed || m == current) {
+                            if pressed && !held {
+                                held = true;
+                                let _ = sink.try_send(KeyInput::Down(now_ms()));
+                            } else if !pressed && held {
+                                held = false;
+                                let _ = sink.try_send(KeyInput::Up(now_ms()));
+                            }
+                        } else if pressed && !was && (mods.is_none() || !is_any_modifier_keysym(sym)) {
+                            let t = now_ms();
+                            let _ = sink.try_send(if sym == XK_ESCAPE { KeyInput::Escape(t) } else { KeyInput::Other(t) });
+                        }
+                    }
+                    _ => {}
                 }
             }
+            let _ = conn_thread.destroy_window(wake_win);
+            let _ = conn_thread.flush();
         })
         .map_err(|e| WatchError::Failed(e.to_string()))?;
-    Ok(WatchHandle::new(move || stop.store(true, Ordering::Relaxed)))
+
+    Ok(WatchHandle::new(move || {
+        stop.store(true, Ordering::Release);
+        let msg = ClientMessageEvent {
+            response_type: CLIENT_MESSAGE_EVENT,
+            format: 32,
+            sequence: 0,
+            window: wake_win,
+            type_: AtomEnum::ATOM.into(),
+            data: ClientMessageData::from([0u32; 5]),
+        };
+        let _ = conn.send_event(false, wake_win, EventMask::NO_EVENT, msg);
+        let _ = conn.flush();
+        let _ = join.join();
+    }))
+}
+
+struct XTestGuard<'a> {
+    conn: &'a RustConnection,
+    root: Window,
+    shift_down: Option<u8>,
+    remapped: Option<(u8, u8, Vec<u32>)>,
+}
+
+impl Drop for XTestGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(shift) = self.shift_down.take() {
+            let _ = self.conn.xtest_fake_input(3, shift, x11rb::CURRENT_TIME, self.root, 0, 0, 0);
+            let _ = self.conn.flush();
+        }
+        if let Some((k, per, original)) = self.remapped.take() {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            let _ = self.conn.change_keyboard_mapping(1, k, per, &original);
+            let _ = self.conn.flush();
+        }
+    }
 }
 
 /// Types text with XTest, remapping a spare keycode for characters the layout lacks.
-pub fn type_text(text: &str) -> Result<(), String> {
+/// If `require_layout` is true, returns `Ok(false)` without typing if any character needs remapping.
+pub fn type_text_if_ready(text: &str, require_layout: bool) -> Result<bool, String> {
     let (conn, screen) = x11rb::connect(None).map_err(|e| e.to_string())?;
     let root = conn.setup().roots[screen].root;
     let mut keymap = Keymap::load(&conn).ok_or("couldn't read the keymap")?;
+    if require_layout && !text.chars().filter_map(super::keysym_opt).all(|sym| keymap.find(sym).is_some()) {
+        return Ok(false);
+    }
     let shift = keymap.find(XK_SHIFT_L).map(|(k, _)| k);
     let spare = keymap.spare();
     let fake = |kind: u8, code: u8| -> Result<(), String> {
@@ -178,18 +305,17 @@ pub fn type_text(text: &str) -> Result<(), String> {
     };
     const PRESS: u8 = 2;
     const RELEASE: u8 = 3;
-    let mut remapped: Option<(u8, Vec<u32>)> = None;
-    for c in text.chars() {
-        let sym = super::keysym_for(c);
+    let mut guard = XTestGuard { conn: &conn, root, shift_down: None, remapped: None };
+    let chars: Vec<u32> = text.chars().filter_map(super::keysym_opt).collect();
+    for (idx, sym) in chars.iter().copied().enumerate() {
         let (code, needs_shift) = match keymap.find(sym) {
             Some(found) => found,
             None => {
                 let k = spare.ok_or("no spare keycode to type this character")?;
-                if remapped.is_none() {
-                    remapped = Some((k, keymap.keysyms_of(k).to_vec()));
+                if guard.remapped.is_none() {
+                    guard.remapped = Some((k, keymap.per as u8, keymap.keysyms_of(k).to_vec()));
                 }
-                let mut syms = vec![sym; keymap.per.max(1)];
-                syms.truncate(keymap.per.max(1));
+                let syms = vec![sym; keymap.per];
                 conn.change_keyboard_mapping(1, k, keymap.per as u8, &syms).map_err(|e| e.to_string())?;
                 // A round trip makes sure the server applied the new mapping.
                 conn.get_input_focus().map_err(|e| e.to_string())?.reply().map_err(|e| e.to_string())?;
@@ -200,26 +326,26 @@ pub fn type_text(text: &str) -> Result<(), String> {
                 (k, false)
             }
         };
-        if needs_shift {
-            if let Some(s) = shift {
-                fake(PRESS, s)?;
-            }
+        if needs_shift && let Some(s) = shift {
+            fake(PRESS, s)?;
+            guard.shift_down = Some(s);
         }
         fake(PRESS, code)?;
         fake(RELEASE, code)?;
-        if needs_shift {
-            if let Some(s) = shift {
-                fake(RELEASE, s)?;
-            }
+        if let Some(s) = guard.shift_down.take() {
+            fake(RELEASE, s)?;
         }
         conn.flush().map_err(|e| e.to_string())?;
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        if idx + 1 < chars.len() {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
     }
-    if let Some((k, original)) = remapped {
-        std::thread::sleep(std::time::Duration::from_millis(30));
-        let _ = conn.change_keyboard_mapping(1, k, keymap.per as u8, &original);
-        let _ = conn.flush();
-    }
+    Ok(true)
+}
+
+/// Types text with XTest, remapping a spare keycode for characters the layout lacks.
+pub fn type_text(text: &str) -> Result<(), String> {
+    let _ = type_text_if_ready(text, false)?;
     Ok(())
 }
 
@@ -228,21 +354,20 @@ pub fn send_paste(terminal: bool) -> Result<(), String> {
     let (conn, screen) = x11rb::connect(None).map_err(|e| e.to_string())?;
     let root = conn.setup().roots[screen].root;
     let keymap = Keymap::load(&conn).ok_or("couldn't read the keymap")?;
-    let ctrl = keymap.find(XK_CONTROL_L).ok_or("no Control key")?.0;
-    let shift = keymap.find(XK_SHIFT_L).map(|k| k.0);
-    let v = keymap.find(0x76).ok_or("no V key")?.0;
-    let mut seq = vec![(2u8, ctrl)];
-    if terminal {
-        if let Some(s) = shift {
-            seq.push((2, s));
-        }
+    let ctrl = keymap.find(XK_CONTROL_L).or_else(|| keymap.find(XK_CONTROL_R)).ok_or("no Control key")?.0;
+    let shift = keymap.find(XK_SHIFT_L).or_else(|| keymap.find(XK_SHIFT_R)).map(|k| k.0);
+    // Search all keymap levels for Latin 'v', falling back to physical KEY_V so non-Latin primary
+    // layouts (Russian, Greek, Arabic, Hebrew) still paste reliably.
+    let v = keymap.find(0x76).map(|k| k.0).or_else(|| keymap.find_any_level(0x76)).unwrap_or(PHYSICAL_V_KEYCODE);
+    let mut seq = Vec::with_capacity(6);
+    seq.push((2u8, ctrl));
+    if terminal && let Some(s) = shift {
+        seq.push((2, s));
     }
     seq.push((2, v));
     seq.push((3, v));
-    if terminal {
-        if let Some(s) = shift {
-            seq.push((3, s));
-        }
+    if terminal && let Some(s) = shift {
+        seq.push((3, s));
     }
     seq.push((3, ctrl));
     for (kind, code) in seq {
@@ -252,39 +377,42 @@ pub fn send_paste(terminal: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether every character can be typed with the current layout (no remapping needed).
-pub fn typeable(text: &str) -> bool {
-    let Ok((conn, _)) = x11rb::connect(None) else { return false };
-    let Some(keymap) = Keymap::load(&conn) else { return false };
-    text.chars().all(|c| keymap.find(super::keysym_for(c)).is_some())
-}
-
-fn atom(conn: &RustConnection, name: &str) -> Option<u32> {
-    conn.intern_atom(false, name.as_bytes()).ok()?.reply().ok().map(|r| r.atom)
-}
-
-/// (WM_CLASS class, window title, pid) of the active window.
+/// (WM_CLASS class, window title, pid) of the active window using pipelined X11 requests.
 pub fn active_window() -> Option<(String, String, Option<u32>)> {
     let (conn, screen) = x11rb::connect(None).ok()?;
     let root = conn.setup().roots[screen].root;
-    let active_atom = atom(&conn, "_NET_ACTIVE_WINDOW")?;
+    // Pipeline all 4 intern_atom requests into a single X11 round-trip.
+    let c_active = conn.intern_atom(false, b"_NET_ACTIVE_WINDOW").ok()?;
+    let c_utf8 = conn.intern_atom(false, b"UTF8_STRING").ok()?;
+    let c_name = conn.intern_atom(false, b"_NET_WM_NAME").ok()?;
+    let c_pid = conn.intern_atom(false, b"_NET_WM_PID").ok()?;
+    let active_atom = c_active.reply().ok()?.atom;
+    let utf8_atom = c_utf8.reply().ok().map(|r| r.atom);
+    let name_atom = c_name.reply().ok().map(|r| r.atom);
+    let pid_atom = c_pid.reply().ok().map(|r| r.atom);
+
     let reply = conn.get_property(false, root, active_atom, AtomEnum::WINDOW, 0, 1).ok()?.reply().ok()?;
     let win: Window = reply.value32()?.next()?;
     if win == 0 {
         return None;
     }
-    let class = conn.get_property(false, win, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 256).ok()?.reply().ok()?;
+    // Pipeline the 3 window property queries into one round-trip.
+    let c_class = conn.get_property(false, win, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 256).ok()?;
+    let c_title = match (name_atom, utf8_atom) {
+        (Some(na), Some(ua)) => conn.get_property(false, win, na, ua, 0, 1024).ok(),
+        _ => None,
+    };
+    let c_win_pid = pid_atom.and_then(|pa| conn.get_property(false, win, pa, AtomEnum::CARDINAL, 0, 1).ok());
+
+    let class = c_class.reply().ok()?;
     let parts: Vec<String> = class.value.split(|&b| b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect();
     let class_name = parts.get(1).or(parts.first()).cloned().unwrap_or_default();
-    let utf8 = atom(&conn, "UTF8_STRING")?;
-    let name_atom = atom(&conn, "_NET_WM_NAME")?;
-    let title = conn
-        .get_property(false, win, name_atom, utf8, 0, 1024)
-        .ok()
+    let title = c_title
         .and_then(|c| c.reply().ok())
         .map(|r| String::from_utf8_lossy(&r.value).into_owned())
         .unwrap_or_default();
-    let pid_atom = atom(&conn, "_NET_WM_PID")?;
-    let pid = conn.get_property(false, win, pid_atom, AtomEnum::CARDINAL, 0, 1).ok().and_then(|c| c.reply().ok()).and_then(|r| r.value32().and_then(|mut v| v.next()));
+    let pid = c_win_pid
+        .and_then(|c| c.reply().ok())
+        .and_then(|r| r.value32().and_then(|mut v| v.next()));
     Some((class_name, title, pid))
 }

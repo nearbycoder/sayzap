@@ -55,10 +55,6 @@ pub fn set(enabled: bool, exe: &Path) -> Result<(), String> {
     std::fs::write(&path, plist).map_err(|e| e.to_string())
 }
 
-pub fn is_enabled() -> bool {
-    plist_path().is_some_and(|p| p.exists())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

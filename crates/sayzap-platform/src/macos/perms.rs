@@ -4,8 +4,8 @@ use super::ffi::*;
 use crate::PrivacyPane;
 
 pub fn accessibility_trusted() -> bool {
-    // SAFETY: argument-less query.
-    unsafe { AXIsProcessTrusted() }
+    // SAFETY: argument-less query; Apple's Boolean is non-zero when true.
+    unsafe { AXIsProcessTrusted() != 0 }
 }
 
 /// Shows macOS's "would like to control this computer" prompt, which also adds Sayzap to the
@@ -16,7 +16,7 @@ pub fn request_accessibility() -> bool {
         let keys = [kAXTrustedCheckOptionPrompt as CFTypeRef];
         let values = [kCFBooleanTrue];
         let dict = CFDictionaryCreate(std::ptr::null(), keys.as_ptr(), values.as_ptr(), 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-        let trusted = AXIsProcessTrustedWithOptions(dict);
+        let trusted = AXIsProcessTrustedWithOptions(dict) != 0;
         if !dict.is_null() {
             CFRelease(dict);
         }
@@ -31,10 +31,15 @@ pub fn open_settings(pane: PrivacyPane) {
         PrivacyPane::InputMonitoring => "Privacy_ListenEvent",
     };
     let url = format!("x-apple.systempreferences:com.apple.preference.security?{anchor}");
-    let _ = std::process::Command::new("/usr/bin/open").arg(url).spawn();
+    // Reap `/usr/bin/open` on a tiny helper thread so it never leaves a zombie child process.
+    if let Ok(mut child) = std::process::Command::new("/usr/bin/open").arg(url).spawn() {
+        let _ = std::thread::Builder::new().name("reap-open".into()).spawn(move || {
+            let _ = child.wait();
+        });
+    }
 }
 
 pub fn secure_input_enabled() -> bool {
-    // SAFETY: argument-less query.
-    unsafe { IsSecureEventInputEnabled() }
+    // SAFETY: argument-less query; Apple's Boolean is non-zero when true.
+    unsafe { IsSecureEventInputEnabled() != 0 }
 }

@@ -123,23 +123,32 @@ impl HotkeySpec {
         let mut mods = Mods::default();
         let mut key = None;
         for part in s.split('+').filter(|p| !p.is_empty()) {
+            let set_key = |slot: &mut Option<Key>, k: Key| -> Result<(), WatchError> {
+                if slot.is_some() {
+                    return Err(WatchError::BadSpec(spec.into()));
+                }
+                *slot = Some(k);
+                Ok(())
+            };
             match part {
                 "ctrl" | "control" => mods.ctrl = true,
                 "alt" | "option" | "opt" => mods.alt = true,
                 "shift" => mods.shift = true,
                 "cmd" | "command" | "meta" | "super" | "win" | "logo" => mods.meta = true,
-                "space" => key = Some(Key::Space),
-                "enter" | "return" => key = Some(Key::Enter),
-                "tab" => key = Some(Key::Tab),
-                "`" | "backquote" | "grave" => key = Some(Key::Backquote),
+                "space" => set_key(&mut key, Key::Space)?,
+                "enter" | "return" => set_key(&mut key, Key::Enter)?,
+                "tab" => set_key(&mut key, Key::Tab)?,
+                "`" | "backquote" | "grave" => set_key(&mut key, Key::Backquote)?,
                 f if f.starts_with('f') && f.len() > 1 && f[1..].chars().all(|c| c.is_ascii_digit()) => {
                     let n: u8 = f[1..].parse().map_err(|_| WatchError::BadSpec(spec.into()))?;
                     if !(1..=24).contains(&n) {
                         return Err(WatchError::BadSpec(spec.into()));
                     }
-                    key = Some(Key::F(n));
+                    set_key(&mut key, Key::F(n))?;
                 }
-                c if c.chars().count() == 1 && c.chars().all(|c| c.is_ascii_alphanumeric()) => key = Some(Key::Char(c.chars().next().unwrap())),
+                c if c.chars().count() == 1 && c.chars().all(|c| c.is_ascii_alphanumeric()) => {
+                    set_key(&mut key, Key::Char(c.chars().next().unwrap()))?;
+                }
                 _ => return Err(WatchError::BadSpec(spec.into())),
             }
         }

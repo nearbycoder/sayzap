@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use windows_sys::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ, RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW};
+use windows_sys::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegSetValueExW};
 
 use super::wide;
 
@@ -13,7 +13,18 @@ pub fn set(enabled: bool, exe: &Path) -> Result<(), String> {
     // SAFETY: registry calls with NUL-terminated wide strings; the key is closed.
     unsafe {
         let mut key: HKEY = std::ptr::null_mut();
-        if RegOpenKeyExW(HKEY_CURRENT_USER, wide(RUN).as_ptr(), 0, KEY_SET_VALUE, &mut key) != 0 {
+        if RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            wide(RUN).as_ptr(),
+            0,
+            std::ptr::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE,
+            std::ptr::null(),
+            &mut key,
+            std::ptr::null_mut(),
+        ) != 0
+        {
             return Err("couldn't open the Run registry key".into());
         }
         let name = wide(NAME);

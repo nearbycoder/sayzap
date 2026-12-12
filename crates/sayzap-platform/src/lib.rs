@@ -132,15 +132,20 @@ pub enum Session {
 }
 
 pub fn session() -> Session {
-    if cfg!(target_os = "macos") {
-        Session::MacOS
-    } else if cfg!(windows) {
-        Session::Windows
-    } else if std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var("XDG_SESSION_TYPE").is_ok_and(|v| v == "wayland") {
-        Session::Wayland
-    } else {
-        Session::X11
-    }
+    static SESSION: std::sync::OnceLock<Session> = std::sync::OnceLock::new();
+    *SESSION.get_or_init(|| {
+        if cfg!(target_os = "macos") {
+            Session::MacOS
+        } else if cfg!(windows) {
+            Session::Windows
+        } else if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+            || std::env::var("XDG_SESSION_TYPE").is_ok_and(|v| v.eq_ignore_ascii_case("wayland"))
+        {
+            Session::Wayland
+        } else {
+            Session::X11
+        }
+    })
 }
 
 /// Permissions Sayzap needs, and whether it has them.
@@ -163,11 +168,16 @@ pub fn open_privacy_settings(pane: PrivacyPane) {
     macos::perms::open_settings(pane);
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let uri = match pane {
             PrivacyPane::Microphone => "ms-settings:privacy-microphone",
             PrivacyPane::Accessibility | PrivacyPane::InputMonitoring => "ms-settings:easeofaccess",
         };
-        let _ = std::process::Command::new("cmd").args(["/C", "start", "", uri]).spawn();
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", uri])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
     }
     #[cfg(target_os = "linux")]
     let _ = pane;
