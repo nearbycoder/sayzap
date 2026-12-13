@@ -85,7 +85,7 @@ const screens = APP_SCREENS.map((id) => ({ id, ...captions[id], shot: appScreens
                         <source
                           type="image/webp"
                           srcset={`${url(toWebp800(s.shot.light.src))} 800w, ${url(toWebp(s.shot.light.src))} ${s.shot.light.width}w`}
-                          sizes="(min-width: 980px) 52vw, 92vw"
+                          sizes="(min-width: 1400px) 682px, (min-width: 980px) 49vw, 92vw"
                         />
                       )}
                       <img
@@ -102,7 +102,7 @@ const screens = APP_SCREENS.map((id) => ({ id, ...captions[id], shot: appScreens
                         <source
                           type="image/webp"
                           srcset={`${url(toWebp800(s.shot.dark.src))} 800w, ${url(toWebp(s.shot.dark.src))} ${s.shot.dark.width}w`}
-                          sizes="(min-width: 980px) 52vw, 92vw"
+                          sizes="(min-width: 1400px) 682px, (min-width: 980px) 49vw, 92vw"
                         />
                       )}
                       <img
@@ -123,47 +123,71 @@ const screens = APP_SCREENS.map((id) => ({ id, ...captions[id], shot: appScreens
             </figure>
           ))
         }
+        <p class="sr-only" role="status" aria-live="polite" data-shot-status></p>
       </div>
     </div>
   </div>
 </section>
 
-{
-  hasVideo && (
-    <script is:inline>
-      (function () {
-        var v = document.querySelector('[data-hud-video]');
-        var calm = window.matchMedia('(prefers-reduced-motion: reduce)');
-        if (!v) return;
-        var inView = false;
-        function syncPlay() {
-          if (inView && !calm.matches && !document.hidden) v.play().catch(function () {});
-          else v.pause();
+<script is:inline>
+  (function () {
+    var status = document.querySelector('[data-shot-status]');
+    var group = document.querySelector('.shots');
+    if (group && status) {
+      group.addEventListener('change', function (e) {
+        var input = e.target;
+        if (!input || input.name !== 'app-screen') return;
+        var cap = group.querySelector('.shot[data-screen="' + input.value + '"] figcaption');
+        if (cap) status.textContent = cap.textContent.trim();
+      });
+    }
+
+    var v = document.querySelector('[data-hud-video]');
+    if (!v) return;
+    var calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+    var inView = false;
+    var userPaused = false;
+    var autoPausing = false;
+    v.addEventListener('pause', function () {
+      if (!autoPausing) userPaused = true;
+    });
+    v.addEventListener('play', function () {
+      userPaused = false;
+    });
+    function syncPlay() {
+      if (inView && !calm.matches && !document.hidden && !userPaused) {
+        v.play().catch(function () {});
+      } else if (!v.paused) {
+        autoPausing = true;
+        v.pause();
+        autoPausing = false;
+      }
+    }
+    if (!('IntersectionObserver' in window)) {
+      if (v.dataset.poster) v.poster = v.dataset.poster;
+      return;
+    }
+    var posterIo = new IntersectionObserver(
+      function (entries) {
+        if (entries[0].isIntersecting) {
+          if (v.dataset.poster && !v.poster) v.poster = v.dataset.poster;
+          posterIo.disconnect();
         }
-        if (!('IntersectionObserver' in window)) {
-          if (v.dataset.poster) v.poster = v.dataset.poster;
-          return;
-        }
-        var posterIo = new IntersectionObserver(
-          function (entries) {
-            if (entries[0].isIntersecting) {
-              if (v.dataset.poster && !v.poster) v.poster = v.dataset.poster;
-              posterIo.disconnect();
-            }
-          },
-          { rootMargin: '400px 0px' },
-        );
-        posterIo.observe(v);
-        new IntersectionObserver(function (entries) {
-          inView = entries[0].isIntersecting;
-          syncPlay();
-        }).observe(v);
-        document.addEventListener('visibilitychange', syncPlay);
-        calm.addEventListener('change', syncPlay);
-      })();
-    </script>
-  )
-}
+      },
+      { rootMargin: '400px 0px' },
+    );
+    posterIo.observe(v);
+    new IntersectionObserver(
+      function (entries) {
+        inView = entries[0].isIntersecting;
+        syncPlay();
+      },
+      { threshold: 0.25 },
+    ).observe(v);
+    document.addEventListener('visibilitychange', syncPlay);
+    calm.addEventListener('change', syncPlay);
+  })();
+</script>
 
 <style>
   .realapp__grid {

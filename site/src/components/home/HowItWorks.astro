@@ -2,7 +2,7 @@
 import SectionHead from '../SectionHead.astro';
 ---
 
-<section class="section how" aria-labelledby="how-title" id="how">
+<section class="section how" aria-labelledby="how-title" id="how" data-anim-pause>
   <div class="wrap">
     <SectionHead id="how-title" index="01" kicker="How it works">
       <Fragment slot="title">Hold. Speak. <span class="grad-text">Release.</span></Fragment>
@@ -64,7 +64,6 @@ import SectionHead from '../SectionHead.astro';
   .steps {
     display: grid;
     gap: 22px;
-    counter-reset: step;
   }
   .step {
     display: grid;

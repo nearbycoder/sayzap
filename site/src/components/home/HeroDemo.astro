@@ -913,14 +913,17 @@ const bars = Array.from({ length: HUD_BARS }, (_, i) => waveColor(i / (HUD_BARS 
     border-radius: inherit;
     pointer-events: none;
     box-shadow:
-      0 0 0 calc(3px + var(--lvl) * 16px) rgb(255 77 141 / calc(0.1 + var(--lvl) * 0.35)),
-      0 0 0 calc(6px + var(--lvl) * 30px) rgb(124 92 255 / calc(0.06 + var(--lvl) * 0.2));
+      0 0 0 11px rgb(255 77 141 / 0.42),
+      0 0 0 22px rgb(124 92 255 / 0.24);
     opacity: 0;
-    transition: opacity 200ms;
+    transform: scale(0.95);
+    will-change: transform, opacity;
+    transition: opacity 180ms var(--ease-out);
   }
   .talk[data-pressed] .talk__ring,
   .talk[data-live] .talk__ring {
-    opacity: 1;
+    opacity: calc(0.2 + var(--lvl) * 0.8);
+    transform: scale(calc(0.96 + var(--lvl) * 0.14));
   }
   .talk__mic {
     flex: none;

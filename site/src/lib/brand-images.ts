@@ -64,19 +64,13 @@ const h = (type: string, style: Record<string, unknown>, children?: unknown, ext
   props: { style, children, ...extra },
 });
 
-let fontsCache: { name: string; data: Buffer; weight: 400 | 500 | 700 | 800; style: 'normal' }[] | null = null;
+let fontsCache: { name: string; data: Buffer; weight: 700 | 800; style: 'normal' }[] | null = null;
 function fonts() {
   fontsCache ??= [
     {
       name: 'Bricolage',
       data: read('node_modules/@fontsource/bricolage-grotesque/files/bricolage-grotesque-latin-800-normal.woff'),
       weight: 800,
-      style: 'normal',
-    },
-    {
-      name: 'Bricolage',
-      data: read('node_modules/@fontsource/bricolage-grotesque/files/bricolage-grotesque-latin-500-normal.woff'),
-      weight: 500,
       style: 'normal',
     },
     {

@@ -11,7 +11,7 @@ const breakdown = (p: (typeof PLANS)[number], m: number) =>
   p.options.map((o) => `${o.label} ${usd(o.cost(m))}`).join(' · ');
 ---
 
-<section class="section section--alt compare" aria-labelledby="compare-title" id="compare">
+<section class="section section--alt compare" aria-labelledby="compare-title" id="compare" data-anim-pause>
   <div class="wrap">
     <SectionHead id="compare-title" index="07" kicker="Zero subscription">
       <Fragment slot="title">Subscriptions add up.<br /><span class="grad-text">Sayzap is $0.</span></Fragment>

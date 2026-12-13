@@ -114,24 +114,39 @@ const fontCss = [
       (function () {
         if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) return;
         var els = document.querySelectorAll('[data-reveal]');
-        if (!els.length) return;
-        document.documentElement.classList.add('has-reveal');
-        var remaining = els.length;
-        var io = new IntersectionObserver(
-          function (entries) {
-            entries.forEach(function (e) {
-              if (e.isIntersecting) {
-                e.target.classList.add('is-in');
-                io.unobserve(e.target);
-                if (--remaining <= 0) io.disconnect();
-              }
-            });
-          },
-          { rootMargin: '0px 0px -6% 0px', threshold: 0.04 },
-        );
-        els.forEach(function (el) {
-          io.observe(el);
-        });
+        if (els.length) {
+          document.documentElement.classList.add('has-reveal');
+          var remaining = els.length;
+          var io = new IntersectionObserver(
+            function (entries) {
+              entries.forEach(function (e) {
+                if (e.isIntersecting) {
+                  e.target.classList.add('is-in');
+                  io.unobserve(e.target);
+                  if (--remaining <= 0) io.disconnect();
+                }
+              });
+            },
+            { rootMargin: '0px 0px -6% 0px', threshold: 0.04 },
+          );
+          els.forEach(function (el) {
+            io.observe(el);
+          });
+        }
+        var animated = document.querySelectorAll('[data-anim-pause]');
+        if (animated.length) {
+          var pauseIo = new IntersectionObserver(
+            function (entries) {
+              entries.forEach(function (e) {
+                e.target.classList.toggle('is-paused', !e.isIntersecting);
+              });
+            },
+            { rootMargin: '100px 0px' },
+          );
+          animated.forEach(function (el) {
+            pauseIo.observe(el);
+          });
+        }
       })();
     </script>
   </body>

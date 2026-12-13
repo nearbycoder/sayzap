@@ -4,7 +4,7 @@
  * Everything is scripted (see src/data/demo-examples.ts). The optional mic only drives the waveform.
  */
 import { EXAMPLES, tokenize, finalText, type DemoExample, type Token } from '../data/demo-examples';
-import { MicLevels, micErrorMessage } from './mic';
+import type { MicLevels } from './mic';
 
 type Phase = 'idle' | 'listening' | 'finishing' | 'zapping' | 'cleaning' | 'done';
 
@@ -67,7 +67,10 @@ function initDemo(demo: HTMLElement) {
   const zapWord = document.querySelector<HTMLElement>('[data-zap-word]');
   const band = document.querySelector<HTMLCanvasElement>('[data-bgwave]');
 
-  const mic = new MicLevels();
+  let mic: MicLevels | null = null;
+  let micMod: typeof import('./mic') | null = null;
+  let micGen = 0;
+  const micActive = () => Boolean(mic?.active);
   const micBands = new Float32Array(Math.ceil(hudBars.length / 2));
 
   let ex: DemoExample = EXAMPLES[0];
@@ -418,16 +421,25 @@ function initDemo(demo: HTMLElement) {
     }),
   );
 
-  // ---------- Mic ----------
+  // ---------- Mic (lazy-loaded on first toggle) ----------
   micToggle.addEventListener('change', async () => {
+    const gen = ++micGen;
     if (micToggle.checked) {
       micStatus.textContent = 'Asking for mic access…';
       try {
+        micMod ??= await import('./mic');
+        if (gen !== micGen || !micToggle.checked || document.hidden) {
+          micToggle.checked = false;
+          micStatus.textContent = 'Mic off.';
+          return;
+        }
+        mic ??= new micMod.MicLevels();
         await mic.start();
-        if (!micToggle.checked || document.hidden) {
+        if (gen !== micGen || !micToggle.checked || document.hidden || !mic.active) {
           // Switched off (or tab hidden) while the permission prompt was open.
           mic.stop();
           micToggle.checked = false;
+          talk.removeAttribute('data-live');
           micStatus.textContent = 'Mic off.';
           return;
         }
@@ -436,17 +448,19 @@ function initDemo(demo: HTMLElement) {
         kick();
       } catch (err) {
         micToggle.checked = false;
-        micStatus.textContent = micErrorMessage(err);
+        talk.removeAttribute('data-live');
+        micStatus.textContent = micMod ? micMod.micErrorMessage(err) : 'Couldn’t start the mic. The demo works fine without it.';
       }
     } else {
-      mic.stop();
+      mic?.stop();
       talk.removeAttribute('data-live');
       micStatus.textContent = 'Mic off.';
     }
   });
   // Release the microphone whenever the page is hidden or left — never keep it live in the background.
   const releaseMic = (why: string) => {
-    if (!mic.active) return;
+    micGen++;
+    if (!mic?.active) return;
     mic.stop();
     micToggle.checked = false;
     talk.removeAttribute('data-live');
@@ -463,9 +477,10 @@ function initDemo(demo: HTMLElement) {
   let bandVisible = true;
   let raf = 0;
   let last = 0;
+  let lastDraw = 0;
   const hudOn = () => hud.dataset.state !== 'hidden';
-  const animate = () => !reduceMotion.matches || mic.active;
-  const shouldRun = () => !document.hidden && animate() && ((demoVisible && hudOn()) || bandVisible || mic.active);
+  const animate = () => !reduceMotion.matches || micActive();
+  const shouldRun = () => !document.hidden && animate() && ((demoVisible && (hudOn() || micActive())) || bandVisible);
 
   function noise(i: number, t: number) {
     return 0.5 + 0.5 * Math.sin(t * 0.013 + i * 1.7) * Math.sin(t * 0.0071 + i * 0.93);
@@ -473,10 +488,17 @@ function initDemo(demo: HTMLElement) {
 
   function frame(now: number) {
     raf = 0;
+    const isMic = micActive();
+    const idleMode = !isMic && phase === 'idle' && burst < 0.01 && hud.dataset.state === 'idle';
+    if (idleMode && lastDraw && now - lastDraw < 40) {
+      if (shouldRun()) raf = requestAnimationFrame(frame);
+      return;
+    }
+    lastDraw = now;
     const dt = Math.min(64, now - (last || now));
     last = now;
     let tgt: number;
-    if (mic.active) {
+    if (isMic && mic) {
       tgt = mic.level();
       mic.bands(micBands);
     } else {
@@ -496,12 +518,12 @@ function initDemo(demo: HTMLElement) {
       for (let i = 0; i < n; i++) {
         const c = 1 - Math.abs(i - mid) / mid;
         let v: number;
-        if (idle && !mic.active) {
+        if (idle && !isMic) {
           v = 0.14 + 0.18 * c * (0.5 + 0.5 * Math.sin(now * 0.0028 + i * 0.48));
-        } else if (working && !mic.active) {
+        } else if (working && !isMic) {
           // a travelling shimmer while it "thinks"
           v = 0.18 + 0.35 * Math.max(0, Math.sin(now * 0.012 - i * 0.55));
-        } else if (mic.active) {
+        } else if (isMic) {
           v = 0.12 + micBands[Math.min(micBands.length - 1, Math.round(Math.abs(i - mid)))] * 1.1;
         } else {
           v = energy * (0.35 + 0.65 * Math.pow(c, 0.8)) * (0.4 + 0.6 * noise(i, now));
@@ -509,7 +531,7 @@ function initDemo(demo: HTMLElement) {
         hudBars[i].style.transform = `scaleY(${Math.max(0.1, Math.min(1, v)).toFixed(3)})`;
       }
     }
-    if (talk.hasAttribute('data-pressed') || mic.active) talk.style.setProperty('--lvl', energy.toFixed(3));
+    if (talk.hasAttribute('data-pressed') || isMic) talk.style.setProperty('--lvl', energy.toFixed(3));
     if (bandVisible) bg?.draw(now, energy);
     if (shouldRun()) raf = requestAnimationFrame(frame);
   }
@@ -521,6 +543,7 @@ function initDemo(demo: HTMLElement) {
     }
     if (!raf && shouldRun()) {
       last = 0;
+      lastDraw = 0;
       raf = requestAnimationFrame(frame);
     }
   }
@@ -559,13 +582,22 @@ function initDemo(demo: HTMLElement) {
 /** The full-width sound band under the hero: rounded bars in the Volt → Pop → Zap gradient. */
 class SoundBand {
   private ctx: CanvasRenderingContext2D | null;
+  private hasRoundRect = false;
   private w = 0;
   private h = 0;
   private dpr = 1;
+  private bw = 6;
+  private step = 13;
+  private n = 0;
+  private mid = 0;
+  private maxA = 0;
+  private p = new Float32Array(0);
+  private env = new Float32Array(0);
   private grad: CanvasGradient | null = null;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d');
+    this.hasRoundRect = typeof this.ctx?.roundRect === 'function';
   }
 
   resize(cssWidth: number, cssHeight: number) {
@@ -575,6 +607,18 @@ class SoundBand {
     this.h = Math.max(1, Math.round(cssHeight * this.dpr));
     this.canvas.width = this.w;
     this.canvas.height = this.h;
+    this.bw = 6 * this.dpr;
+    this.step = this.bw + 7 * this.dpr;
+    this.n = Math.ceil(this.w / this.step) + 1;
+    this.mid = this.h / 2;
+    this.maxA = this.mid - 2 * this.dpr;
+    this.p = new Float32Array(this.n);
+    this.env = new Float32Array(this.n);
+    for (let i = 0; i < this.n; i++) {
+      const p = i / this.n;
+      this.p[i] = p;
+      this.env[i] = 0.45 + 0.55 * Math.sin(Math.PI * p);
+    }
     this.grad = this.ctx.createLinearGradient(0, 0, this.w, 0);
     this.grad.addColorStop(0, '#7C5CFF');
     this.grad.addColorStop(0.55, '#FF4D8D');
@@ -582,26 +626,25 @@ class SoundBand {
   }
 
   draw(t: number, energy: number, still = false) {
-    const { ctx, w, h, dpr } = this;
+    const { ctx, w, h, dpr, bw, step, n, mid, maxA, p: ps, env: envs, hasRoundRect } = this;
     if (!ctx || !this.grad || w <= 0 || h <= 0) return;
     ctx.clearRect(0, 0, w, h);
-    const bw = 6 * dpr;
-    const step = bw + 7 * dpr;
-    const n = Math.ceil(w / step) + 1;
-    const mid = h / 2;
-    const maxA = mid - 2 * dpr;
+    const minA = 2 * dpr;
+    const halfBw = bw / 2;
+    const tWobA = t * 0.0021;
+    const tWobB = t * 0.0013;
+    const tIdle = t * 0.0016;
     ctx.fillStyle = this.grad;
     ctx.beginPath();
     for (let i = 0; i < n; i++) {
-      const p = i / n;
-      const env = 0.45 + 0.55 * Math.sin(Math.PI * p);
+      const p = ps[i];
       const wob = still
         ? 0.5 + 0.5 * Math.sin(p * 37) * Math.cos(p * 11)
-        : 0.5 + 0.5 * Math.sin(t * 0.0021 + p * 17) * Math.cos(t * 0.0013 - p * 9.3);
-      const idle = still ? 0.14 : 0.08 + 0.06 * Math.sin(t * 0.0016 + p * 12.6);
-      const a = Math.max(2 * dpr, maxA * Math.min(1, idle + 1.7 * energy * (0.3 + 0.7 * wob) * env));
+        : 0.5 + 0.5 * Math.sin(tWobA + p * 17) * Math.cos(tWobB - p * 9.3);
+      const idle = still ? 0.14 : 0.08 + 0.06 * Math.sin(tIdle + p * 12.6);
+      const a = Math.max(minA, maxA * Math.min(1, idle + 1.7 * energy * (0.3 + 0.7 * wob) * envs[i]));
       const x = i * step;
-      if (typeof ctx.roundRect === 'function') ctx.roundRect(x, mid - a, bw, a * 2, bw / 2);
+      if (hasRoundRect) ctx.roundRect(x, mid - a, bw, a * 2, halfBw);
       else ctx.rect(x, mid - a, bw, a * 2);
     }
     ctx.fill();

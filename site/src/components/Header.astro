@@ -87,47 +87,76 @@ const onDownload = path === url('download/');
   </div>
 </header>
 
-<script>
-  const KEY = 'sayzap-theme';
-  const root = document.documentElement;
-  const mq = window.matchMedia('(prefers-color-scheme: dark)');
-  const btn = document.querySelector<HTMLButtonElement>('[data-theme-toggle]');
+<script is:inline>
+  (function () {
+    var KEY = 'sayzap-theme';
+    var root = document.documentElement;
+    var mq = window.matchMedia('(prefers-color-scheme: dark)');
+    var btn = document.querySelector('[data-theme-toggle]');
 
-  const effective = () => (root.dataset.theme as 'light' | 'dark' | undefined) ?? (mq.matches ? 'dark' : 'light');
-
-  function sync() {
-    const dark = effective() === 'dark';
-    btn?.setAttribute('aria-pressed', String(dark));
-    document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((m) => {
-      if (root.dataset.theme) m.content = dark ? '#0F0E14' : '#FBF8F3';
-    });
-  }
-
-  btn?.addEventListener('click', () => {
-    const next = effective() === 'dark' ? 'light' : 'dark';
-    root.dataset.theme = next;
-    try {
-      localStorage.setItem(KEY, next);
-    } catch {
-      /* private mode: the choice just won't persist */
+    function effective() {
+      return root.dataset.theme || (mq.matches ? 'dark' : 'light');
     }
-    sync();
-  });
-  mq.addEventListener('change', sync);
-  sync();
 
-  // Hairline under the sticky header once the page scrolls.
-  const header = document.querySelector<HTMLElement>('[data-header]');
-  if (header) {
-    const io = new IntersectionObserver(([e]) => header.toggleAttribute('data-scrolled', !e.isIntersecting), {
-      rootMargin: '8px 0px 0px 0px',
-    });
-    const sentinel = document.createElement('div');
-    sentinel.setAttribute('aria-hidden', 'true');
-    sentinel.style.cssText = 'position:absolute;top:0;left:0;width:1px;height:1px;pointer-events:none';
-    document.body.prepend(sentinel);
-    io.observe(sentinel);
-  }
+    function sync() {
+      var dark = effective() === 'dark';
+      if (btn) btn.setAttribute('aria-pressed', String(dark));
+      if (root.dataset.theme) {
+        var color = dark ? '#0F0E14' : '#FBF8F3';
+        document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
+          m.content = color;
+        });
+      }
+    }
+
+    if (btn) {
+      btn.addEventListener('click', function () {
+        var next = effective() === 'dark' ? 'light' : 'dark';
+        root.dataset.theme = next;
+        try {
+          localStorage.setItem(KEY, next);
+        } catch (e) {}
+        sync();
+      });
+    }
+    mq.addEventListener('change', sync);
+    sync();
+
+    // Hairline under the sticky header once the page scrolls (desktop only, where header is sticky).
+    var header = document.querySelector('[data-header]');
+    if (header && 'IntersectionObserver' in window) {
+      var desktop = window.matchMedia('(min-width: 920px)');
+      var io = null;
+      var sentinel = null;
+      function syncSticky() {
+        if (desktop.matches) {
+          if (!sentinel) {
+            sentinel = document.createElement('div');
+            sentinel.setAttribute('aria-hidden', 'true');
+            sentinel.style.cssText = 'position:absolute;top:0;left:0;width:1px;height:1px;pointer-events:none';
+            document.body.prepend(sentinel);
+          }
+          if (!io) {
+            io = new IntersectionObserver(
+              function (entries) {
+                header.toggleAttribute('data-scrolled', !entries[0].isIntersecting);
+              },
+              { rootMargin: '8px 0px 0px 0px' },
+            );
+            io.observe(sentinel);
+          }
+        } else {
+          if (io) {
+            io.disconnect();
+            io = null;
+          }
+          header.removeAttribute('data-scrolled');
+        }
+      }
+      desktop.addEventListener('change', syncSticky);
+      syncSticky();
+    }
+  })();
 </script>
 
 <style>

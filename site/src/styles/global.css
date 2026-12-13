@@ -40,7 +40,6 @@
   --surface-3: #ece5da;
   --text: #0f0e14;
   --text-2: #57526a;
-  --text-3: #66617a;
   --line: #0f0e14;
   --line-soft: rgb(15 14 20 / 0.1);
   --line-mid: rgb(15 14 20 / 0.2);
@@ -50,19 +49,16 @@
   --volt-ink: #5b3bea;
   --pop-ink: #c2185b;
   --mint-ink: #0a7a55;
-  --tang-ink: #b4520f;
   --btn-volt: #6a48f5;
   --focus: #5b3bea;
 
   --shadow-hard: 4px 4px 0 var(--ink);
   --shadow-hard-sm: 2px 2px 0 var(--ink);
   --shadow-hard-lg: 7px 7px 0 var(--ink);
-  --shadow-soft: 0 24px 60px -28px rgb(15 14 20 / 0.35);
   --card-border: var(--ink);
 
   --grad-wave: linear-gradient(90deg, #7c5cff 0%, #ff4d8d 55%, #ffd23f 100%);
   --grad-text: linear-gradient(90deg, #6a48f5 0%, #e0307a 52%, #e8650f 100%);
-  --grad-brand: linear-gradient(135deg, #7c5cff 0%, #c14be6 58%, #ff4d8d 100%);
   --glow-a: rgb(124 92 255 / 0.18);
   --glow-b: rgb(255 77 141 / 0.14);
 
@@ -94,7 +90,6 @@
   --surface-3: #2c2840;
   --text: #fbf8f3;
   --text-2: #bcb6cc;
-  --text-3: #a8a2b8;
   --line: #4a4462;
   --line-soft: rgb(251 248 243 / 0.1);
   --line-mid: rgb(251 248 243 / 0.2);
@@ -104,14 +99,12 @@
   --volt-ink: #a996ff;
   --pop-ink: #ff6fa3;
   --mint-ink: #2ee6a6;
-  --tang-ink: #ff9d5c;
   --btn-volt: #6a48f5;
   --focus: #ffd23f;
 
   --shadow-hard: 4px 4px 0 #7c5cff;
   --shadow-hard-sm: 2px 2px 0 #7c5cff;
   --shadow-hard-lg: 7px 7px 0 #7c5cff;
-  --shadow-soft: 0 24px 60px -24px rgb(0 0 0 / 0.7);
   --card-border: #4a4462;
 
   --grad-text: linear-gradient(90deg, #8f74ff 0%, #ff4d8d 50%, #ffd23f 100%);
@@ -144,7 +137,6 @@
     --surface-3: #2c2840;
     --text: #fbf8f3;
     --text-2: #bcb6cc;
-    --text-3: #a8a2b8;
     --line: #4a4462;
     --line-soft: rgb(251 248 243 / 0.1);
     --line-mid: rgb(251 248 243 / 0.2);
@@ -154,14 +146,12 @@
     --volt-ink: #a996ff;
     --pop-ink: #ff6fa3;
     --mint-ink: #2ee6a6;
-    --tang-ink: #ff9d5c;
     --btn-volt: #6a48f5;
     --focus: #ffd23f;
 
     --shadow-hard: 4px 4px 0 #7c5cff;
     --shadow-hard-sm: 2px 2px 0 #7c5cff;
     --shadow-hard-lg: 7px 7px 0 #7c5cff;
-    --shadow-soft: 0 24px 60px -24px rgb(0 0 0 / 0.7);
     --card-border: #4a4462;
 
     --grad-text: linear-gradient(90deg, #8f74ff 0%, #ff4d8d 50%, #ffd23f 100%);
@@ -194,7 +184,6 @@
   --font-mono: 'JetBrains Mono Variable', 'JetBrains Fallback', ui-monospace, 'SFMono-Regular', Menlo, Consolas,
     monospace;
 
-  --fs-display: clamp(3rem, 1.25rem + 7.4vw, 7.4rem);
   --fs-h2: clamp(2.3rem, 1.35rem + 4vw, 4.6rem);
   --fs-h3: clamp(1.3rem, 1.12rem + 0.8vw, 1.7rem);
   --fs-lede: clamp(1.12rem, 1.02rem + 0.45vw, 1.36rem);
@@ -205,7 +194,6 @@
   --gutter: clamp(16px, 4vw, 40px);
   --wrap: 1200px;
   --wrap-wide: 1320px;
-  --radius-sm: 10px;
   --radius: 18px;
   --radius-lg: 28px;
   --section-y: clamp(72px, 9vw, 136px);
@@ -556,10 +544,6 @@ b {
 .btn--block {
   width: 100%;
 }
-:root[data-theme='dark'] .btn--zap,
-:root[data-theme='dark'] .btn--volt {
-  --btn-border: var(--ink);
-}
 
 /* ---------- Chips, keycaps, stickers ---------- */
 .chip {
@@ -754,6 +738,14 @@ html.has-reveal [data-reveal] {
 html.has-reveal [data-reveal].is-in {
   opacity: 1;
   transform: none;
+}
+
+/* Pause infinite decorative animations when scrolled out of view. */
+.is-paused,
+.is-paused *,
+.is-paused *::before,
+.is-paused *::after {
+  animation-play-state: paused !important;
 }
 
 /* ---------- Motion preferences ---------- */

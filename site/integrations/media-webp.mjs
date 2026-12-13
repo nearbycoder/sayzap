@@ -1,6 +1,6 @@
 // Astro integration: after a build, writes optimal .webp twins (full-res + 800w responsive) next
 // to every app screenshot PNG (dist/media/app/*.png) and an 800w .webp poster for the HUD demo.
-import { readdir, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -44,9 +44,10 @@ export default function mediaWebp() {
           await runLimited(files, 4, async (f) => {
             const src = path.join(appDir, f);
             const stem = f.replace(/\.png$/i, '');
+            const input = await readFile(src);
             const [fullBuf, smallBuf] = await Promise.all([
-              smallestWebp(sharp(src)),
-              smallestWebp(sharp(src).resize({ width: 800, withoutEnlargement: true })),
+              smallestWebp(sharp(input)),
+              sharp(input).resize({ width: 800, withoutEnlargement: true }).webp({ quality: 82, effort: 5 }).toBuffer(),
             ]);
             await Promise.all([
               writeFile(path.join(appDir, `${stem}.webp`), fullBuf),
@@ -58,7 +59,10 @@ export default function mediaWebp() {
 
         const posterPng = path.join(root, 'media', 'demo', 'hud-demo-poster.png');
         if (existsSync(posterPng)) {
-          const posterBuf = await smallestWebp(sharp(posterPng).resize({ width: 800, withoutEnlargement: true }));
+          const posterBuf = await sharp(posterPng)
+            .resize({ width: 800, withoutEnlargement: true })
+            .webp({ quality: 82, effort: 5 })
+            .toBuffer();
           await writeFile(path.join(root, 'media', 'demo', 'hud-demo-poster-800w.webp'), posterBuf);
           logger.info('wrote 800w .webp HUD demo poster');
         }

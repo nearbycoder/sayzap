@@ -125,6 +125,7 @@ const modes: Mode[] = [
           ))
         }
       </div>
+      <p class="sr-only" role="status" aria-live="polite" data-cleanup-status></p>
     </div>
 
     <ul class="cando" role="list">
@@ -135,6 +136,21 @@ const modes: Mode[] = [
     </ul>
   </div>
 </section>
+
+<script is:inline>
+  (function () {
+    var root = document.querySelector('.modes');
+    var status = document.querySelector('[data-cleanup-status]');
+    if (!root || !status) return;
+    root.addEventListener('change', function (e) {
+      var input = e.target;
+      if (!input || input.name !== 'cleanup-mode') return;
+      var label = input.nextElementSibling ? input.nextElementSibling.textContent.trim() : input.value;
+      var out = root.querySelector('.mpanel[data-mode="' + input.value + '"] .typed');
+      if (out) status.textContent = label + ' example: ' + out.textContent.replace(/\s+/g, ' ').trim();
+    });
+  })();
+</script>
 
 <style>
   .modes {

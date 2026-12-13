@@ -70,6 +70,34 @@ const primaryByOs = primaryDownloadsByOs();
         <span aria-hidden="true"> · </span>
         <a href={url('download/')}>All downloads &amp; checksums</a>
       </p>
+      <script is:inline>
+        (function () {
+          var nav = navigator;
+          var ua = nav.userAgent.toLowerCase();
+          var uad = nav.userAgentData;
+          if ((uad && uad.mobile) || /android|iphone|ipad|ipod/.test(ua)) return;
+          var plat = ((uad && uad.platform) || nav.platform || '').toLowerCase();
+          var os = null;
+          if (plat.indexOf('mac') >= 0 || ua.indexOf('macintosh') >= 0) os = nav.maxTouchPoints > 1 ? null : 'macos';
+          else if (plat.indexOf('win') >= 0 || ua.indexOf('windows') >= 0) os = 'windows';
+          else if (ua.indexOf('cros') < 0 && (plat.indexOf('linux') >= 0 || ua.indexOf('linux') >= 0 || plat.indexOf('x11') >= 0)) os = 'linux';
+          if (!os) return;
+          var names = { macos: 'macOS', windows: 'Windows', linux: 'Linux' };
+          var btn = document.querySelector('[data-hero-dl]');
+          var label = document.querySelector('[data-hero-dl-label]');
+          var note = document.querySelector('[data-hero-dl-note]');
+          if (!btn || !label) return;
+          try {
+            var links = JSON.parse(btn.getAttribute('data-primary-links') || '{}');
+            var item = links[os];
+            if (item) {
+              btn.setAttribute('href', item.href);
+              label.textContent = 'Download for ' + names[os];
+              if (note) note.textContent = item.file + ' · MIT';
+            }
+          } catch (e) {}
+        })();
+      </script>
       <ul class="hero__facts" role="list">
         <li><span class="dot" style="color: var(--mint)"></span>100% free &amp; open source (MIT)</li>
         <li><span class="dot" style="color: var(--zap)"></span>No account. No telemetry.</li>
@@ -96,27 +124,6 @@ const primaryByOs = primaryDownloadsByOs();
 
 <script>
   import '../../scripts/hero-demo';
-  import { detectDesktopOs, OS_NAMES, type OsId } from '../../lib/os';
-  import type { PrimaryDownload } from '../../lib/downloads';
-
-  // Detect desktop OS to make the hero download button one-click on macOS, Windows or Linux.
-  const os = detectDesktopOs();
-  const btn = document.querySelector<HTMLAnchorElement>('[data-hero-dl]');
-  const label = document.querySelector<HTMLElement>('[data-hero-dl-label]');
-  const note = document.querySelector<HTMLElement>('[data-hero-dl-note]');
-  if (os && btn && label) {
-    try {
-      const links = JSON.parse(btn.dataset.primaryLinks || '{}') as Record<OsId, PrimaryDownload | null>;
-      const item = links[os];
-      if (item) {
-        btn.href = item.href;
-        label.textContent = `Download for ${OS_NAMES[os]}`;
-        if (note) note.textContent = `${item.file} · MIT`;
-      }
-    } catch {
-      /* keep fallback link to /download/ */
-    }
-  }
 </script>
 
 <style>

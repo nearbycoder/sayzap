@@ -150,6 +150,82 @@ const primary = primaryDownloadsByOs();
         }
       </div>
       <p class="sr-only" role="status" aria-live="polite" data-copy-status></p>
+      <script is:inline>
+        (function () {
+          var nav = navigator;
+          var ua = nav.userAgent.toLowerCase();
+          var uad = nav.userAgentData;
+          var plat = ((uad && uad.platform) || nav.platform || '').toLowerCase();
+          var os = null;
+          if ((uad && uad.mobile) || /android|iphone|ipad|ipod/.test(ua)) os = 'mobile';
+          else if (plat.indexOf('mac') >= 0 || ua.indexOf('macintosh') >= 0) os = nav.maxTouchPoints > 1 ? 'mobile' : 'macos';
+          else if (plat.indexOf('win') >= 0 || ua.indexOf('windows') >= 0) os = 'windows';
+          else if (ua.indexOf('cros') < 0 && (plat.indexOf('linux') >= 0 || ua.indexOf('linux') >= 0 || plat.indexOf('x11') >= 0)) os = 'linux';
+
+          var names = { macos: 'macOS', windows: 'Windows', linux: 'Linux' };
+          var primary = document.querySelector('[data-dl-primary]');
+          var label = document.querySelector('[data-dl-primary-label]');
+          var note = document.querySelector('[data-dl-detect]');
+          var links = {};
+          try {
+            links = JSON.parse((primary && primary.getAttribute('data-primary-links')) || '{}');
+          } catch (e) {}
+
+          if (os === 'mobile') {
+            if (note) note.textContent = 'Sayzap is a desktop app — open this page on your Windows, Mac or Linux computer.';
+          } else if (os && primary && label) {
+            var card = document.getElementById(os);
+            if (card) {
+              card.setAttribute('data-detected', '');
+              var you = card.querySelector('[data-you]');
+              if (you) you.removeAttribute('hidden');
+            }
+            var link = links[os];
+            if (link) {
+              primary.setAttribute('href', link.href);
+              label.textContent = 'Download for ' + names[os];
+              if (note) note.textContent = link.file + ' · not on ' + names[os] + '? Pick yours below.';
+            }
+          }
+
+          var copyStatus = document.querySelector('[data-copy-status]');
+          var timers = new WeakMap();
+          document.querySelectorAll('[data-copy]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var prev = timers.get(b);
+              if (prev) clearTimeout(prev);
+              var file = b.getAttribute('data-copy-file') || 'file';
+              var done = function () {
+                timers.set(
+                  b,
+                  window.setTimeout(function () {
+                    b.textContent = 'Copy';
+                    timers.delete(b);
+                  }, 1800),
+                );
+              };
+              if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(b.getAttribute('data-copy') || '').then(
+                  function () {
+                    b.textContent = 'Copied ✓';
+                    if (copyStatus) copyStatus.textContent = 'Copied SHA-256 for ' + file + '.';
+                    done();
+                  },
+                  function () {
+                    b.textContent = 'Select & copy';
+                    if (copyStatus) copyStatus.textContent = "Couldn't copy automatically — select the SHA-256 for " + file + ' instead.';
+                    done();
+                  },
+                );
+              } else {
+                b.textContent = 'Select & copy';
+                if (copyStatus) copyStatus.textContent = "Couldn't copy automatically — select the SHA-256 for " + file + ' instead.';
+                done();
+              }
+            });
+          });
+        })();
+      </script>
       <p class="dl-more">
         Version {RELEASE.version} ({RELEASE.tag}), released {formatDate(RELEASE.date)}.
         <a href={url('changelog/')}>Release notes</a> ·
@@ -246,8 +322,9 @@ const primary = primaryDownloadsByOs();
         <p class="eyebrow">System requirements</p>
         <h2 id="req-title" class="h2">Runs on what you’ve got.</h2>
       </header>
-      <div class="req-wrap" role="region" aria-labelledby="req-title" tabindex="0">
+      <div class="req-wrap" role="region" aria-labelledby="req-caption" tabindex="0">
         <table class="req">
+          <caption id="req-caption" class="sr-only">System requirements by operating system</caption>
           <thead>
             <tr>
               <th scope="col"><span class="sr-only">Requirement</span></th>
@@ -275,61 +352,6 @@ const primary = primaryDownloadsByOs();
     </div>
   </section>
 </Base>
-
-<script>
-  import { detectPlatform, OS_NAMES, type OsId } from '../lib/os';
-  import type { PrimaryDownload } from '../lib/downloads';
-
-  const os = detectPlatform();
-  const primary = document.querySelector<HTMLAnchorElement>('[data-dl-primary]');
-  const label = document.querySelector<HTMLElement>('[data-dl-primary-label]');
-  const note = document.querySelector<HTMLElement>('[data-dl-detect]');
-  let links: Partial<Record<OsId, PrimaryDownload | null>> = {};
-  try {
-    links = JSON.parse(primary?.dataset.primaryLinks || '{}') as Record<OsId, PrimaryDownload | null>;
-  } catch {
-    /* keep fallback anchor */
-  }
-
-  if (os === 'mobile') {
-    if (note) note.textContent = 'Sayzap is a desktop app — open this page on your Windows, Mac or Linux computer.';
-  } else if (os && primary && label) {
-    const card = document.getElementById(os);
-    card?.setAttribute('data-detected', '');
-    card?.querySelector('[data-you]')?.removeAttribute('hidden');
-    const link = links[os];
-    if (link) {
-      primary.href = link.href;
-      label.textContent = `Download for ${OS_NAMES[os]}`;
-      if (note) note.textContent = `${link.file} · not on ${OS_NAMES[os]}? Pick yours below.`;
-    }
-  }
-
-  const copyStatus = document.querySelector<HTMLElement>('[data-copy-status]');
-  const timers = new WeakMap<HTMLButtonElement, number>();
-  document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((b) =>
-    b.addEventListener('click', async () => {
-      const prev = timers.get(b);
-      if (prev) clearTimeout(prev);
-      const file = b.dataset.copyFile || 'file';
-      try {
-        await navigator.clipboard.writeText(b.dataset.copy || '');
-        b.textContent = 'Copied ✓';
-        if (copyStatus) copyStatus.textContent = `Copied SHA-256 for ${file}.`;
-      } catch {
-        b.textContent = 'Select & copy';
-        if (copyStatus) copyStatus.textContent = `Couldn't copy automatically — select the SHA-256 for ${file} instead.`;
-      }
-      timers.set(
-        b,
-        window.setTimeout(() => {
-          b.textContent = 'Copy';
-          timers.delete(b);
-        }, 1800),
-      );
-    }),
-  );
-</script>
 
 <style>
   .dl-hero {
@@ -383,7 +405,7 @@ const primary = primaryDownloadsByOs();
   }
   .os-card[data-detected] {
     box-shadow: var(--shadow-hard-lg);
-    border-color: var(--ink);
+    border-color: var(--card-border);
     outline: 3px solid var(--zap);
     outline-offset: -8px;
   }

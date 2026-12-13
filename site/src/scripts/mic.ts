@@ -13,6 +13,8 @@ export class MicLevels {
   private analyser: AnalyserNode | null = null;
   private time: Float32Array<ArrayBuffer> | null = null;
   private freq: Uint8Array<ArrayBuffer> | null = null;
+  private bandEdges: Uint16Array | null = null;
+  private bandCount = 0;
   private startId = 0;
 
   get active(): boolean {
@@ -71,6 +73,8 @@ export class MicLevels {
     this.analyser = null;
     this.time = null;
     this.freq = null;
+    this.bandEdges = null;
+    this.bandCount = 0;
   }
 
   /** Loudness 0..1 (RMS, perceptually stretched). */
@@ -87,16 +91,29 @@ export class MicLevels {
   bands(out: Float32Array): void {
     if (!this.analyser || !this.freq || !this.ctx) return;
     this.analyser.getByteFrequencyData(this.freq);
-    const nyquist = this.ctx.sampleRate / 2;
-    const bins = this.freq.length;
-    const lo = 90;
-    const hi = 6000;
     const n = out.length;
+    if (!this.bandEdges || this.bandCount !== n) {
+      const nyquist = this.ctx.sampleRate / 2;
+      const bins = this.freq.length;
+      const lo = 90;
+      const hi = 6000;
+      const ratio = hi / lo;
+      const edges = new Uint16Array(n * 2);
+      for (let b = 0; b < n; b++) {
+        const f0 = lo * Math.pow(ratio, b / n);
+        const f1 = lo * Math.pow(ratio, (b + 1) / n);
+        const i0 = Math.max(0, Math.floor((f0 / nyquist) * bins));
+        const i1 = Math.min(bins - 1, Math.max(i0 + 1, Math.ceil((f1 / nyquist) * bins)));
+        edges[b * 2] = i0;
+        edges[b * 2 + 1] = i1;
+      }
+      this.bandEdges = edges;
+      this.bandCount = n;
+    }
+    const edges = this.bandEdges;
     for (let b = 0; b < n; b++) {
-      const f0 = lo * Math.pow(hi / lo, b / n);
-      const f1 = lo * Math.pow(hi / lo, (b + 1) / n);
-      const i0 = Math.max(0, Math.floor((f0 / nyquist) * bins));
-      const i1 = Math.min(bins - 1, Math.max(i0 + 1, Math.ceil((f1 / nyquist) * bins)));
+      const i0 = edges[b * 2];
+      const i1 = edges[b * 2 + 1];
       let max = 0;
       for (let i = i0; i < i1; i++) max = Math.max(max, this.freq[i]);
       out[b] = Math.pow(max / 255, 1.6);
