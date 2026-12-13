@@ -388,11 +388,11 @@ impl Controller {
             Cmd::RequestMicrophone => {
                 if cfg!(target_os = "macos") {
                     let tx = self.tx.clone();
-                    rune::Recorder::request_permission(move |p| {
+                    sayzap_platform::request_microphone_permission(move |p| {
                         let _ = tx.send(Msg::MicPermission(match p {
-                            rune::MicPermission::Granted => MicState::Granted,
-                            rune::MicPermission::Denied | rune::MicPermission::Restricted => MicState::Denied,
-                            _ => MicState::Unknown,
+                            sayzap_platform::MicPermission::Granted => MicState::Granted,
+                            sayzap_platform::MicPermission::Denied => MicState::Denied,
+                            sayzap_platform::MicPermission::Unknown => MicState::Unknown,
                         }));
                     });
                 } else {
@@ -1285,14 +1285,10 @@ pub fn hud_edge_for(s: &Settings) -> rune::ScreenEdge {
 }
 
 fn mic_state() -> MicState {
-    if cfg!(target_os = "macos") {
-        match rune::Recorder::permission() {
-            rune::MicPermission::Granted => MicState::Granted,
-            rune::MicPermission::Denied | rune::MicPermission::Restricted => MicState::Denied,
-            _ => MicState::Unknown,
-        }
-    } else {
-        MicState::Unknown
+    match sayzap_platform::microphone_permission() {
+        sayzap_platform::MicPermission::Granted => MicState::Granted,
+        sayzap_platform::MicPermission::Denied => MicState::Denied,
+        sayzap_platform::MicPermission::Unknown => MicState::Unknown,
     }
 }
 

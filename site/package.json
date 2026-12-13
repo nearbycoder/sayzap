@@ -30,6 +30,6 @@
     "chrome-launcher": "^1.2.3",
     "lighthouse": "^13.8.0",
     "puppeteer-core": "^26.1.0",
-    "typescript": "^5.9.3"
+    "typescript": "^7.0.2"
   }
 }

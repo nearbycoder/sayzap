@@ -21,11 +21,10 @@ tooling = ["rune/tooling"]
 sayzap-core.workspace = true
 sayzap-proto.workspace = true
 sayzap-platform.workspace = true
-rune = { workspace = true, features = ["native-file-dialog"] }
-rune-kit.workspace = true
+rune = { workspace = true, default-features = false, features = ["accessibility", "dbus", "embedded-fonts", "metal-backend", "png", "wayland-csd-frame", "wayland-csd-title", "x11"] }
+rune-kit = { workspace = true, default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 log.workspace = true
-serde_json.workspace = true
 crossbeam-channel.workspace = true
 dirs.workspace = true
 sha2.workspace = true

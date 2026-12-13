@@ -40,7 +40,7 @@ jobs:
     name: Docs links & dependency licenses
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Check Markdown links and image paths
         uses: lycheeverse/lychee-action@v2
         with:
@@ -61,7 +61,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: System packages
         run: |
           sudo apt-get update -qq
@@ -72,7 +72,7 @@ jobs:
         run: |
           VER=$(curl -fsSL https://vulkan.lunarg.com/sdk/latest/linux.json | python3 -c 'import sys,json;print(json.load(sys.stdin)["linux"])')
           echo "VULKAN_VERSION=$VER" >> $GITHUB_ENV
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/vulkan-sdk
           key: vulkan-sdk-linux-${{ env.VULKAN_VERSION }}
@@ -95,7 +95,7 @@ jobs:
         run: cargo test --release -p sayzap-engine --features vulkan,dynamic-backends
       - name: Package (AppImage + deb)
         run: packaging/linux/package.sh
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/sayzap-smoke
           key: whisper-base-${{ env.WHISPER_BASE_SHA256 }}
@@ -117,14 +117,14 @@ jobs:
           scripts/ci/smoke-ui.sh target/release/sayzap packaging/out/screens-linux
       - name: Smoke test — typing into an X11 app (Xvfb + xterm)
         run: xvfb-run -a -s "-screen 0 1280x800x24" scripts/ci/smoke-x11-insert.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sayzap-linux
           path: |
             packaging/out/Sayzap-Linux-x86_64.AppImage
             packaging/out/Sayzap-Linux-amd64.deb
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: screens-linux
@@ -142,13 +142,13 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Vulkan SDK version
         shell: pwsh
         run: |
           $ver = (Invoke-RestMethod https://vulkan.lunarg.com/sdk/latest/windows.json).windows
           "VULKAN_VERSION=$ver" | Out-File -Append $env:GITHUB_ENV
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         id: vkcache
         with:
           path: C:\VulkanSDK
@@ -225,14 +225,14 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sayzap-windows
           path: |
             packaging/out/Sayzap-Windows-x64-Setup.exe
             packaging/out/Sayzap-Windows-x64-portable.zip
           if-no-files-found: error
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/sayzap-smoke
           key: whisper-base-${{ env.WHISPER_BASE_SHA256 }}
@@ -260,7 +260,7 @@ jobs:
           Start-Process -Wait -FilePath "$dir\Uninstall.exe" -ArgumentList "/S"
           Start-Sleep 3
           if (Test-Path "$dir\sayzap.exe") { throw "uninstall left files" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: screens-windows
@@ -275,7 +275,7 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: "13.0"
       HAS_MACOS_CERT: ${{ github.event_name != 'pull_request' && secrets.MACOS_CERT_P12 != '' }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: rustup target add x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
@@ -305,7 +305,7 @@ jobs:
           APPLE_ID: ${{ github.event_name != 'pull_request' && secrets.APPLE_ID || '' }}
           APPLE_TEAM_ID: ${{ github.event_name != 'pull_request' && secrets.APPLE_TEAM_ID || '' }}
           APPLE_APP_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.APPLE_APP_PASSWORD || '' }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/sayzap-smoke
           key: whisper-base-${{ env.WHISPER_BASE_SHA256 }}
@@ -315,12 +315,12 @@ jobs:
         run: |
           cargo build --release --target aarch64-apple-darwin -p sayzap --features tooling
           scripts/ci/smoke-ui.sh target/aarch64-apple-darwin/release/sayzap packaging/out/screens-macos
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sayzap-macos
           path: packaging/out/Sayzap-macOS-universal.dmg
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: screens-macos
@@ -334,11 +334,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
         with:
           key: quick
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
       - name: Stage installers

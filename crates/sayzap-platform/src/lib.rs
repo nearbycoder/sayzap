@@ -197,3 +197,32 @@ pub fn request_accessibility() -> bool {
     #[allow(unreachable_code)]
     true
 }
+
+/// OS microphone authorization state (checked natively on macOS; `Unknown` on platforms without
+/// a preflight permission API).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MicPermission {
+    Unknown,
+    Granted,
+    Denied,
+}
+
+/// Queries microphone authorization without opening an audio stream.
+pub fn microphone_permission() -> MicPermission {
+    #[cfg(target_os = "macos")]
+    return macos::perms::microphone_permission();
+    #[allow(unreachable_code)]
+    MicPermission::Unknown
+}
+
+/// Prompts for microphone access on macOS and invokes `cb` with the outcome.
+pub fn request_microphone_permission(cb: impl FnOnce(MicPermission) + Send + 'static) {
+    #[cfg(target_os = "macos")]
+    {
+        macos::perms::request_microphone_permission(cb);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        cb(MicPermission::Unknown);
+    }
+}
