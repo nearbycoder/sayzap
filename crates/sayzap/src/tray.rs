@@ -78,16 +78,15 @@ fn open(app: &AppHandle<Ui>, page: Option<Page>) {
     app.open();
 }
 
-pub fn create(app: AppHandle<Ui>, cmd: Sender<Cmd>) -> TraySlot {
+pub fn create(app: AppHandle<Ui>, cmd: Sender<Cmd>, settings: &Settings) -> TraySlot {
     let initial_snap = Snapshot::default();
-    let initial_settings = Settings::default();
     let slot = TraySlot(Arc::new(Mutex::new(TrayState {
         tray: None,
-        last: Some(TrayKey::from_state(&initial_snap, &initial_settings)),
+        last: Some(TrayKey::from_state(&initial_snap, settings)),
     })));
     let spec = TraySpec::new(crate::APP_ID, "Sayzap", icon())
         .tooltip("Sayzap — hold your key and talk")
-        .menu(menu(&initial_snap, &initial_settings));
+        .menu(menu(&initial_snap, settings));
     let a = app.clone();
     match Tray::new(spec, move |event| match event {
         TrayEvent::Activate { token } => {

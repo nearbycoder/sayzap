@@ -64,7 +64,7 @@ pub struct EngineStatus {
     pub error: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DownloadView {
     pub done: u64,
     pub total: u64,
@@ -111,6 +111,7 @@ pub struct Snapshot {
     pub last: Option<LastResult>,
     pub update: Option<UpdateView>,
     pub update_status: Option<String>,
+    pub update_downloading: bool,
     pub mic_devices: Vec<String>,
     pub bench: Option<String>,
     pub session: String,
@@ -134,6 +135,7 @@ impl Default for Snapshot {
             last: None,
             update: None,
             update_status: None,
+            update_downloading: false,
             mic_devices: Vec::new(),
             bench: None,
             session: String::new(),
@@ -164,6 +166,7 @@ pub enum Cmd {
     InstallUpdate,
     RequestAccessibility,
     RequestMicrophone,
+    RefreshMicrophones,
     OpenPrivacy(&'static str),
     OpenUrl(String),
     RevealLogs,

@@ -39,11 +39,22 @@ pub enum Msg {
     Engine(Event),
     DownloadProgress(String, u64, u64),
     DownloadDone(String, DownloadOutcome),
+    ModelDeleted,
     Inserted { id: u64, result: Result<Inserted, InsertError>, text: String },
     MicError(String),
     MicPermission(MicState),
-    Update(Result<sayzap_core::updates::Check, String>),
+    MicDevices(Vec<String>),
+    Update { result: Result<sayzap_core::updates::Check, String>, manual: bool },
     UpdateDownloaded(Result<std::path::PathBuf, String>),
+}
+
+struct InsertJob {
+    id: u64,
+    out: String,
+    text: String,
+    method: sayzap_core::settings::InsertMethod,
+    restore: bool,
+    app: Option<AppInfo>,
 }
 
 struct Active {
@@ -61,6 +72,8 @@ struct Finishing {
     audio_ms: u64,
     released: Instant,
     language: Option<String>,
+    raw: Option<String>,
+    delivering: bool,
 }
 
 struct PendingRewrite {
@@ -119,13 +132,18 @@ pub struct Controller {
     update: Option<UpdateView>,
     update_status: Option<String>,
     update_manifest: Option<sayzap_core::updates::Manifest>,
+    update_checking: bool,
+    update_downloading: bool,
     last_update_check: Option<Instant>,
     bench: Option<String>,
     mic_devices: Vec<String>,
+    mic_refreshing: bool,
     session_name: String,
     resources: std::path::PathBuf,
-    /// (raw transcript, style) for the dictation being inserted, for its history entry.
-    pending_history: Option<(String, Style)>,
+    settings_tx: Option<Sender<Settings>>,
+    settings_thread: Option<std::thread::JoinHandle<()>>,
+    insert_tx: Option<Sender<InsertJob>>,
+    insert_thread: Option<std::thread::JoinHandle<()>>,
 }
 
 /// Where bundled resources (the VAD model, notices) live next to the executable.
@@ -163,6 +181,32 @@ impl Controller {
                     gpu_memory_mb: 0,
                     unified_memory: cfg!(all(target_os = "macos", target_arch = "aarch64")),
                 };
+                let (settings_tx, settings_rx) = crossbeam_channel::unbounded::<Settings>();
+                let settings_path = paths.settings_file();
+                let settings_thread = std::thread::Builder::new()
+                    .name("settings-save".into())
+                    .spawn(move || {
+                        while let Ok(mut latest) = settings_rx.recv() {
+                            while let Ok(newer) = settings_rx.try_recv() {
+                                latest = newer;
+                            }
+                            if let Err(e) = latest.save(&settings_path) {
+                                log::error!("couldn't save settings: {e}");
+                            }
+                        }
+                    })
+                    .ok();
+                let (insert_tx, insert_rx) = crossbeam_channel::unbounded::<InsertJob>();
+                let insert_msg_tx = tx.clone();
+                let insert_thread = std::thread::Builder::new()
+                    .name("inserter".into())
+                    .spawn(move || {
+                        while let Ok(job) = insert_rx.recv() {
+                            let result = sayzap_platform::insert_text(&job.out, &job.method, job.restore, job.app.as_ref());
+                            let _ = insert_msg_tx.send(Msg::Inserted { id: job.id, result, text: job.text });
+                        }
+                    })
+                    .ok();
                 let mut c = Controller {
                     paths,
                     settings,
@@ -205,12 +249,18 @@ impl Controller {
                     update: None,
                     update_status: None,
                     update_manifest: None,
+                    update_checking: false,
+                    update_downloading: false,
                     last_update_check: None,
                     bench: None,
                     mic_devices: Vec::new(),
+                    mic_refreshing: false,
                     session_name: format!("{:?}", sayzap_platform::session()),
                     resources: resources_dir(),
-                    pending_history: None,
+                    settings_tx: Some(settings_tx),
+                    settings_thread,
+                    insert_tx: Some(insert_tx),
+                    insert_thread,
                 };
                 c.run(rx, cmd_rx, key_rx);
             })
@@ -241,9 +291,18 @@ impl Controller {
                 recv(after(tick_dur)) -> _ => self.on_tick(),
             }
         }
+        self.watch = None;
         self.capture = None;
         if let Some(mut e) = self.engine.take() {
             e.shutdown();
+        }
+        self.insert_tx = None;
+        if let Some(t) = self.insert_thread.take() {
+            let _ = t.join();
+        }
+        self.settings_tx = None;
+        if let Some(t) = self.settings_thread.take() {
+            let _ = t.join();
         }
     }
 
@@ -280,6 +339,7 @@ impl Controller {
             last: self.last.clone(),
             update: self.update.clone(),
             update_status: self.update_status.clone(),
+            update_downloading: self.update_downloading,
             mic_devices: self.mic_devices.clone(),
             bench: self.bench.clone(),
             session: self.session_name.clone(),
@@ -302,10 +362,62 @@ impl Controller {
         }
     }
 
+    /// Targeted in-place download progress update (avoids rebuilding Snapshot, recomputing stats,
+    /// and locking the tray at ~7 Hz while a model downloads).
+    fn push_download_progress(&self, id: String, done: u64, total: u64) {
+        if let Some(ui) = &self.ports.ui {
+            ui.update_if(move |ui, _| {
+                if let Some(d) = ui.snap.downloads.get_mut(&id) {
+                    if d.done == done && d.total == total {
+                        return false;
+                    }
+                    d.done = done;
+                    d.total = total;
+                    return true;
+                }
+                ui.snap.downloads.insert(id, DownloadView { done, total, error: None });
+                true
+            });
+        }
+    }
+
     fn push_history(&self) {
         let list: Vec<_> = self.history.recent().take(500).cloned().collect();
         if let Some(ui) = &self.ports.ui {
             ui.update(move |ui, _| ui.history = list);
+        }
+    }
+
+    fn push_history_prepend(&self, entry: sayzap_core::history::Entry) {
+        if let Some(ui) = &self.ports.ui {
+            ui.update(move |ui, _| {
+                ui.history.insert(0, entry);
+                if ui.history.len() > 500 {
+                    ui.history.truncate(500);
+                }
+            });
+        }
+    }
+
+    fn push_history_delete(&self, id: i64) {
+        if let Some(ui) = &self.ports.ui {
+            ui.update_if(move |ui, _| {
+                let before = ui.history.len();
+                ui.history.retain(|h| h.id != id);
+                ui.history.len() != before
+            });
+        }
+    }
+
+    fn push_history_clear(&self) {
+        if let Some(ui) = &self.ports.ui {
+            ui.update_if(|ui, _| {
+                if ui.history.is_empty() {
+                    return false;
+                }
+                ui.history.clear();
+                true
+            });
         }
     }
 
@@ -334,7 +446,6 @@ impl Controller {
             Cmd::ApplySettings(new) => self.apply_settings(*new),
             Cmd::ToggleDictation => match self.toggle.press() {
                 Action::Start { locked } if self.session.is_none() => {
-                    self.start_capture();
                     self.begin(locked);
                 }
                 _ => {
@@ -357,14 +468,14 @@ impl Controller {
                     log::warn!("couldn't delete history entry {id}: {e}");
                 }
                 self.push();
-                self.push_history();
+                self.push_history_delete(id);
             }
             Cmd::HistoryClear => {
                 if let Err(e) = self.history.clear() {
                     log::warn!("couldn't clear history: {e}");
                 }
                 self.push();
-                self.push_history();
+                self.push_history_clear();
             }
             Cmd::Copy(text) => {
                 if let Err(e) = sayzap_platform::copy_to_clipboard(&text) {
@@ -396,14 +507,20 @@ impl Controller {
                         }));
                     });
                 } else {
-                    // Opening the stream is what asks on Windows/Linux.
-                    match Capture::start(self.settings.mic_device.as_deref(), |_, _| {}) {
-                        Ok(_) => self.mic = MicState::Granted,
-                        Err(_) => self.mic = MicState::Denied,
-                    }
-                    self.push();
+                    // Opening the stream is what asks on Windows/Linux — run off the controller
+                    // thread so hotkeys and engine events never stall waiting on audio init.
+                    let device = self.settings.mic_device.clone();
+                    let tx = self.tx.clone();
+                    let _ = std::thread::Builder::new().name("mic-probe".into()).spawn(move || {
+                        let state = match Capture::start(device.as_deref(), |_, _| {}) {
+                            Ok(_) => MicState::Granted,
+                            Err(_) => MicState::Denied,
+                        };
+                        let _ = tx.send(Msg::MicPermission(state));
+                    });
                 }
             }
+            Cmd::RefreshMicrophones => self.refresh_microphones(),
             Cmd::OpenPrivacy(which) => sayzap_platform::open_privacy_settings(if which == "microphone" { sayzap_platform::PrivacyPane::Microphone } else { sayzap_platform::PrivacyPane::Accessibility }),
             Cmd::OpenUrl(url) => open_url(&url),
             Cmd::RevealLogs => open_path(&self.paths.logs),
@@ -411,11 +528,29 @@ impl Controller {
         }
     }
 
-    fn apply_settings(&mut self, new: Settings) {
-        let old = std::mem::replace(&mut self.settings, new);
-        if let Err(e) = self.settings.save(&self.paths.settings_file()) {
+    fn save_settings_async(&self) {
+        if let Some(tx) = &self.settings_tx {
+            let _ = tx.send(self.settings.clone());
+        } else if let Err(e) = self.settings.save(&self.paths.settings_file()) {
             log::error!("couldn't save settings: {e}");
         }
+    }
+
+    fn refresh_microphones(&mut self) {
+        if self.mic_refreshing {
+            return;
+        }
+        self.mic_refreshing = true;
+        let tx = self.tx.clone();
+        let _ = std::thread::Builder::new().name("mic-enum".into()).spawn(move || {
+            let devices = sayzap_platform::audio::input_devices();
+            let _ = tx.send(Msg::MicDevices(devices));
+        });
+    }
+
+    fn apply_settings(&mut self, new: Settings) {
+        let old = std::mem::replace(&mut self.settings, new);
+        self.save_settings_async();
         if old.ptt_hotkey != self.settings.ptt_hotkey || old.double_tap_lock != self.settings.double_tap_lock {
             self.restart_watcher();
         }
@@ -528,23 +663,30 @@ impl Controller {
         let prebuffer = Arc::clone(&self.prebuffer);
         let writer = self.writer.clone();
         let wave = Arc::clone(&self.wave);
-        match Capture::start(self.settings.mic_device.as_deref(), move |samples, level| {
-            let id = stream_to.load(Ordering::Acquire);
-            if id == 0 {
-                let mut pb = prebuffer.lock().unwrap_or_else(|e| e.into_inner());
-                pb.extend(samples.iter().copied());
-                // Keep at most ~1.5 s of pre-roll with O(1) front eviction.
-                if pb.len() > 24_000 {
-                    let drop = pb.len() - 24_000;
-                    pb.drain(..drop);
+        let err_tx = self.tx.clone();
+        match Capture::start_with_error(
+            self.settings.mic_device.as_deref(),
+            move |samples, level| {
+                let id = stream_to.load(Ordering::Acquire);
+                if id == 0 {
+                    let mut pb = prebuffer.lock().unwrap_or_else(|e| e.into_inner());
+                    pb.extend(samples.iter().copied());
+                    // Keep at most ~1.5 s of pre-roll with O(1) front eviction.
+                    if pb.len() > 24_000 {
+                        let drop = pb.len() - 24_000;
+                        pb.drain(..drop);
+                    }
+                } else {
+                    wave.push(level);
+                    if let Some(w) = &writer {
+                        let _ = w.audio(id, samples);
+                    }
                 }
-            } else {
-                wave.push(level);
-                if let Some(w) = &writer {
-                    let _ = w.audio(id, samples);
-                }
-            }
-        }) {
+            },
+            move |err| {
+                let _ = err_tx.send(Msg::MicError(err));
+            },
+        ) {
             Ok(c) => {
                 self.capture = Some(c);
                 self.capture_since = Some(Instant::now());
@@ -643,7 +785,7 @@ impl Controller {
             let _ = w.send(&Request::SessionEnd { id: s.id });
         }
         self.toggle.session_ended();
-        self.finishing = Some(Finishing { id: s.id, app: s.app, style: s.style, audio_ms, released: Instant::now(), language: None });
+        self.finishing = Some(Finishing { id: s.id, app: s.app, style: s.style, audio_ms, released: Instant::now(), language: None, raw: None, delivering: false });
         if self.settings.sounds {
             sound::play(Cue::Stop);
         }
@@ -721,7 +863,7 @@ impl Controller {
                     if rec.llm.is_none() {
                         self.settings.ai_cleanup = false;
                     }
-                    let _ = self.settings.save(&self.paths.settings_file());
+                    self.save_settings_async();
                     let s = self.settings.clone();
                     if let Some(ui) = &self.ports.ui {
                         ui.update(move |ui, _| ui.settings = s);
@@ -842,9 +984,12 @@ impl Controller {
                     }
                     let recent = self.engine_starts.iter().filter(|t| t.elapsed() < Duration::from_secs(60)).count();
                     self.engine_restart_at = Some(Instant::now() + Duration::from_millis(if recent >= 3 { 15_000 } else { 800 }));
-                    if self.session.is_some() || self.finishing.is_some() {
+                    if self.session.is_some() || self.finishing.is_some() || self.rewrite.is_some() {
                         self.session = None;
                         self.finishing = None;
+                        self.rewrite = None;
+                        self.hold.session_ended();
+                        self.toggle.session_ended();
                         self.stop_capture();
                         self.hud_error("The speech engine restarted — please try again.");
                     }
@@ -910,21 +1055,24 @@ impl Controller {
     // ------------------------------------------------------------------ delivery
 
     fn deliver(&mut self, id: u64, text: String, raw: String, language: Option<String>) {
-        let Some(f) = self.finishing.as_ref().filter(|f| f.id == id) else { return };
+        let Some(f) = self.finishing.as_mut().filter(|f| f.id == id) else { return };
+        f.language = language;
+        f.raw = Some(raw);
+        f.delivering = true;
         let app = f.app.clone();
-        let style = f.style;
         let out = cleanup::with_trailing_space(&text, self.settings.trailing_space);
         let method = self.settings.insert_method.clone();
         let restore = self.settings.restore_clipboard;
-        let tx = self.tx.clone();
-        if let Some(f) = self.finishing.as_mut() {
-            f.language = language;
+        let job = InsertJob { id, out, text, method, restore, app };
+        if let Some(tx) = &self.insert_tx {
+            let _ = tx.send(job);
+        } else {
+            let tx = self.tx.clone();
+            std::thread::spawn(move || {
+                let result = sayzap_platform::insert_text(&job.out, &job.method, job.restore, job.app.as_ref());
+                let _ = tx.send(Msg::Inserted { id: job.id, result, text: job.text });
+            });
         }
-        self.pending_history = Some((raw, style));
-        std::thread::spawn(move || {
-            let result = sayzap_platform::insert_text(&out, &method, restore, app.as_ref());
-            let _ = tx.send(Msg::Inserted { id, result, text });
-        });
     }
 }
 
@@ -932,7 +1080,8 @@ impl Controller {
 impl Controller {
     fn on_inserted(&mut self, id: u64, result: Result<Inserted, InsertError>, text: String) {
         let Some(f) = self.finishing.take().filter(|f| f.id == id) else { return };
-        let (raw, style) = self.pending_history.take().unwrap_or((text.clone(), f.style));
+        let style = f.style;
+        let raw = f.raw.unwrap_or_else(|| text.clone());
         let inserted = matches!(result, Ok(Inserted::Typed) | Ok(Inserted::Pasted));
         log::info!("insertion into {:?}: {:?} ({} ms after release)", f.app.as_ref().map(|a| a.id.as_str()), result, f.released.elapsed().as_millis());
         match &result {
@@ -955,11 +1104,14 @@ impl Controller {
         }
         let now = Utc::now();
         if self.settings.history_enabled {
-            let entry = history::entry(&text, &raw, f.app.as_ref().map(|a| if a.name.is_empty() { a.id.clone() } else { a.name.clone() }), style, f.language.clone(), f.audio_ms, inserted, now);
-            if let Err(e) = self.history.add(entry) {
-                log::warn!("couldn't save history entry: {e}");
+            let mut entry = history::entry(&text, &raw, f.app.as_ref().map(|a| if a.name.is_empty() { a.id.clone() } else { a.name.clone() }), style, f.language.clone(), f.audio_ms, inserted, now);
+            match self.history.add(entry.clone()) {
+                Ok(assigned_id) => {
+                    entry.id = assigned_id;
+                    self.push_history_prepend(entry);
+                }
+                Err(e) => log::warn!("couldn't save history entry: {e}"),
             }
-            self.push_history();
         }
         self.last = Some(LastResult { text, app: f.app.map(|a| a.name), style, inserted, ms: f.released.elapsed().as_millis() as u64 });
         self.push();
@@ -1043,20 +1195,30 @@ impl Controller {
                 unloaded = true;
             }
         }
-        if unloaded {
-            // Give the engine a moment to close the file (Windows refuses to delete open files).
-            std::thread::sleep(Duration::from_millis(150));
-        }
-        if let Err(e) = models::remove(spec, &self.paths.models_dir()) {
-            log::warn!("couldn't delete {id}: {e}");
-        }
-        self.refresh_installed();
+        // Perform the Windows close-grace delay and multi-GB file unlink off the controller thread.
+        let dir = self.paths.models_dir();
+        let tx = self.tx.clone();
+        let id_owned = id.to_string();
+        let _ = std::thread::Builder::new().name("model-delete".into()).spawn(move || {
+            if unloaded {
+                std::thread::sleep(Duration::from_millis(150));
+            }
+            if let Err(e) = models::remove(spec, &dir) {
+                log::warn!("couldn't delete {id_owned}: {e}");
+            }
+            let _ = tx.send(Msg::ModelDeleted);
+        });
+        self.installed.retain(|m| m != id);
         self.push();
     }
 
     // ------------------------------------------------------------------ updates
 
     fn check_updates(&mut self, manual: bool) {
+        if self.update_checking {
+            return;
+        }
+        self.update_checking = true;
         self.last_update_check = Some(Instant::now());
         if manual {
             self.update_status = Some("Checking…".into());
@@ -1066,12 +1228,15 @@ impl Controller {
         std::thread::spawn(move || {
             let key = sayzap_core::updates::embedded_public_key();
             let include_pre = sayzap_core::APP_VERSION.contains('-');
-            let r = sayzap_core::updates::check(sayzap_core::RELEASES_REPO, sayzap_core::APP_VERSION, include_pre, &key).map_err(|e| e.to_string());
-            let _ = tx.send(Msg::Update(r));
+            let result = sayzap_core::updates::check(sayzap_core::RELEASES_REPO, sayzap_core::APP_VERSION, include_pre, &key).map_err(|e| e.to_string());
+            let _ = tx.send(Msg::Update { result, manual });
         });
     }
 
     fn install_update(&mut self) {
+        if self.update_downloading {
+            return;
+        }
         let Some(m) = self.update_manifest.clone() else { return };
         let kinds: &[&str] = if cfg!(target_os = "macos") {
             &["dmg"]
@@ -1086,6 +1251,7 @@ impl Controller {
             open_url(&m.release_url);
             return;
         };
+        self.update_downloading = true;
         self.update_status = Some("Downloading the update…".into());
         self.push();
         let tx = self.tx.clone();
@@ -1162,6 +1328,7 @@ impl Controller {
             self.deliver(r.id, r.tidied, r.raw, r.language);
         }
         if let Some(f) = &self.finishing
+            && !f.delivering
             && f.released.elapsed() > Duration::from_secs(45)
             && self.rewrite.is_none()
         {
@@ -1206,8 +1373,8 @@ impl Controller {
                 if let Some((_, d)) = self.downloads.get_mut(&id) {
                     d.done = done;
                     d.total = total;
+                    self.push_download_progress(id, done, total);
                 }
-                self.push();
             }
             Msg::DownloadDone(id, outcome) => {
                 match outcome {
@@ -1230,13 +1397,22 @@ impl Controller {
                 }
                 self.push();
             }
+            Msg::ModelDeleted => {
+                self.refresh_installed();
+                self.push();
+            }
             Msg::Inserted { id, result, text } => self.on_inserted(id, result, text),
             Msg::MicError(e) => {
                 self.mic = if e.contains("Privacy") || e.contains("permission") || e.contains("Allow") { MicState::Denied } else { self.mic };
-                if self.session.is_some() {
-                    self.session = None;
+                if let Some(s) = self.session.take()
+                    && let Some(w) = &self.writer
+                {
+                    let _ = w.send(&Request::SessionCancel { id: s.id });
                 }
+                self.stop_capture();
                 self.hold.session_ended();
+                self.toggle.session_ended();
+                self.refresh_microphones();
                 self.hud_error(&e);
                 self.push();
             }
@@ -1244,22 +1420,39 @@ impl Controller {
                 self.mic = p;
                 self.push();
             }
-            Msg::Update(r) => {
-                match r {
+            Msg::MicDevices(devices) => {
+                self.mic_refreshing = false;
+                if devices != self.mic_devices {
+                    self.mic_devices = devices;
+                    self.push();
+                }
+            }
+            Msg::Update { result, manual } => {
+                self.update_checking = false;
+                match result {
                     Ok(sayzap_core::updates::Check::UpToDate { latest }) => {
                         self.update = None;
-                        self.update_status = Some(format!("You're up to date (latest: {latest})."));
+                        if manual {
+                            self.update_status = Some(format!("You're up to date (latest: {latest})."));
+                        }
                     }
                     Ok(sayzap_core::updates::Check::Available(m)) => {
                         self.update = Some(UpdateView { version: m.version.clone(), notes: m.notes.clone(), url: m.release_url.clone() });
                         self.update_manifest = Some(m);
                         self.update_status = None;
                     }
-                    Err(e) => self.update_status = Some(format!("Couldn't check for updates: {e}")),
+                    Err(e) => {
+                        if manual {
+                            self.update_status = Some(format!("Couldn't check for updates: {e}"));
+                        } else {
+                            log::debug!("background update check skipped: {e}");
+                        }
+                    }
                 }
                 self.push();
             }
             Msg::UpdateDownloaded(r) => {
+                self.update_downloading = false;
                 match r {
                     Ok(path) => {
                         self.update_status = Some(format!("Downloaded and verified: {}", path.display()));
@@ -1292,25 +1485,57 @@ fn mic_state() -> MicState {
     }
 }
 
+fn spawn_reaped(mut cmd: std::process::Command) {
+    if let Ok(mut child) = cmd.spawn() {
+        let _ = std::thread::Builder::new().name("reap-open".into()).spawn(move || {
+            let _ = child.wait();
+        });
+    }
+}
+
 pub fn open_url(url: &str) {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return;
     }
     #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("/usr/bin/open").arg(url).spawn();
+    {
+        let mut cmd = std::process::Command::new("/usr/bin/open");
+        cmd.arg(url);
+        spawn_reaped(cmd);
+    }
     #[cfg(windows)]
-    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+    {
+        let mut cmd = std::process::Command::new("rundll32");
+        cmd.args(["url.dll,FileProtocolHandler", url]);
+        spawn_reaped(cmd);
+    }
     #[cfg(target_os = "linux")]
-    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    {
+        let mut cmd = std::process::Command::new("xdg-open");
+        cmd.arg(url);
+        spawn_reaped(cmd);
+    }
 }
 
 pub fn open_path(path: &std::path::Path) {
     #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("/usr/bin/open").arg(path).spawn();
+    {
+        let mut cmd = std::process::Command::new("/usr/bin/open");
+        cmd.arg(path);
+        spawn_reaped(cmd);
+    }
     #[cfg(windows)]
-    let _ = std::process::Command::new("explorer").arg(path).spawn();
+    {
+        let mut cmd = std::process::Command::new("explorer");
+        cmd.arg(path);
+        spawn_reaped(cmd);
+    }
     #[cfg(target_os = "linux")]
-    let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+    {
+        let mut cmd = std::process::Command::new("xdg-open");
+        cmd.arg(path);
+        spawn_reaped(cmd);
+    }
 }
 
 /// Downloads an update installer to the Downloads folder and checks its SHA-256 from the signed

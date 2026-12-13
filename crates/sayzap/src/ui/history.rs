@@ -26,15 +26,27 @@ pub fn visible(ui: &Ui) -> Vec<&sayzap_core::history::Entry> {
     if q.is_empty() {
         return ui.history.iter().take(MAX_SHOWN).collect();
     }
-    let terms: Vec<&str> = q.split_whitespace().collect();
+    let terms: Vec<String> = q.split_whitespace().map(|t| t.to_lowercase()).collect();
+    let all_ascii = terms.iter().all(|t| t.is_ascii());
     ui.history
         .iter()
         .filter(|e| {
             let app = e.app.as_deref().unwrap_or("");
+            let raw_differs = e.raw != e.text;
+            if all_ascii {
+                return terms.iter().all(|t| {
+                    sayzap_core::contains_ignore_case_any(&e.text, t)
+                        || (raw_differs && sayzap_core::contains_ignore_case_any(&e.raw, t))
+                        || sayzap_core::contains_ignore_case_any(app, t)
+                });
+            }
+            let text_lc = e.text.to_lowercase();
+            let raw_lc = raw_differs.then(|| e.raw.to_lowercase());
+            let app_lc = (!app.is_empty()).then(|| app.to_lowercase());
             terms.iter().all(|t| {
-                sayzap_core::contains_ignore_case_any(&e.text, t)
-                    || sayzap_core::contains_ignore_case_any(&e.raw, t)
-                    || sayzap_core::contains_ignore_case_any(app, t)
+                text_lc.contains(t.as_str())
+                    || raw_lc.as_deref().is_some_and(|r| r.contains(t.as_str()))
+                    || app_lc.as_deref().is_some_and(|a| a.contains(t.as_str()))
             })
         })
         .take(MAX_SHOWN)
@@ -105,9 +117,12 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
         let mut l = col().key("history-list").role("list").label("Dictations").w_full().gap(10.0);
         for e in entries {
             let id = e.id;
-            l = l.child(
+            let card_key = format!("entry-{id}");
+            let memo_ver = (p.dark, p.hair.to_bits(), today, e.at.timestamp_millis(), &e.text, &e.app, e.style, &e.language);
+            let card = rune::memo(card_key.clone(), memo_ver, || {
+                let ts = when(&e.at, today, yesterday);
                 col()
-                    .key(format!("entry-{id}"))
+                    .key(card_key)
                     .role("listitem")
                     .w_full()
                     .gap(10.0)
@@ -117,14 +132,14 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
                     .border(p.hair, p.t.card_border)
                     .child(
                         row().key("entry-head").w_full().gap(8.0).center_y().flex_wrap()
-                            .child(text(when(&e.at, today, yesterday)).key("entry-when").font(MONO).color(p.muted()))
+                            .child(text(ts.clone()).key("entry-when").font(MONO).color(p.muted()))
                             .children(e.app.as_ref().map(|a| chip(p, "entry-app", a, p.volt)))
                             .child(chip(p, "entry-style", e.style.label(), style_tint(p, e.style)))
                             .children(e.language.as_ref().filter(|l| l.as_str() != "en").map(|l| chip(p, "entry-lang", &l.to_uppercase(), p.mint)))
                             .child(spacer())
                             .child(
                                 rune_kit::IconButton::new(&I_COPY)
-                                    .label("Copy")
+                                    .label(format!("Copy dictation from {ts}"))
                                     .on_press(move |ui: &mut Ui| {
                                         if let Some(entry) = ui.history.iter().find(|h| h.id == id) {
                                             let t = entry.text.clone();
@@ -136,7 +151,7 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
                             )
                             .child(
                                 rune_kit::IconButton::new(&I_TRASH)
-                                    .label("Delete")
+                                    .label(format!("Delete dictation from {ts}"))
                                     .on_press(move |ui: &mut Ui| {
                                         ui.history.retain(|h| h.id != id);
                                         ui.send(Cmd::HistoryDelete(id));
@@ -145,8 +160,9 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
                                     .key("entry-delete"),
                             ),
                     )
-                    .child(text(e.text.clone()).key("entry-text").w_full().wrap().max_lines(6).font(BODY).color(p.t.text).selectable(true)),
-            );
+                    .child(text(e.text.clone()).key("entry-text").w_full().wrap().max_lines(6).font(BODY).color(p.t.text).selectable(true))
+            });
+            l = l.child(card);
         }
         l
     };

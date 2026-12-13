@@ -20,13 +20,23 @@ const CREDIT_KEYS: [&str; 5] = ["credit-0", "credit-1", "credit-2", "credit-3", 
 pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
     let s = &ui.snap;
     let update: Option<El> = match (&s.update, &s.update_status) {
-        (Some(u), _) => Some(note_with(
-            p,
-            "update-note",
-            &format!("Sayzap {} is available. {}", u.version, u.notes.lines().next().unwrap_or("")),
-            p.mint,
-            Some(cta(p, "update-install", "Get the update", |ui: &mut Ui, _| ui.send(Cmd::InstallUpdate))),
-        )),
+        (Some(u), status) => {
+            let summary = match status {
+                Some(msg) => format!("Sayzap {} is available — {msg}", u.version),
+                None => format!("Sayzap {} is available. {}", u.version, u.notes.lines().next().unwrap_or("")),
+            };
+            let tint = if status.as_deref().is_some_and(|m| m.contains("failed")) { p.tangerine } else { p.mint };
+            let action = if s.update_downloading {
+                rune_kit::Button::new("Downloading…")
+                    .variant(rune_kit::ButtonVariant::Neutral)
+                    .disabled(true)
+                    .build(&p.k)
+                    .key("update-install")
+            } else {
+                cta(p, "update-install", "Get the update", |ui: &mut Ui, _| ui.send(Cmd::InstallUpdate))
+            };
+            Some(note_with(p, "update-note", &summary, tint, Some(action)))
+        }
         (None, Some(msg)) => Some(note(p, "update-status", msg, p.volt)),
         _ => None,
     };
@@ -71,7 +81,7 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
     ]);
 
     let theme_key = (p.dark, p.hair.to_bits());
-    let credits = rune::memo("about-credits", theme_key, || {
+    let credits = rune::memo("credits", theme_key, || {
         let credit_rows: Vec<El> = CREDITS
             .iter()
             .enumerate()
@@ -89,7 +99,7 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
         section(p, "credits", "Built with open source", credit_rows)
     });
 
-    let notices = rune::memo("about-notices", theme_key, || {
+    let notices = rune::memo("notices", theme_key, || {
         section(p, "notices", "Full third-party notices", vec![
             col().key("notices-wrap").w_full().padding(10.0).child(
                 col().key("notices-body")

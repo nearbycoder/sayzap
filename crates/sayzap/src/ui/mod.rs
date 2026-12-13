@@ -14,7 +14,7 @@ use rune::tok::space;
 use rune::{Color, Cx, El, col, el, icon, row, text};
 use sayzap_core::settings::Theme;
 
-use crate::state::{MicState, Page, Ui};
+use crate::state::{Cmd, MicState, Page, Ui};
 use brand::*;
 
 pub fn dark(ui: &Ui, cx: &Cx<Ui>) -> bool {
@@ -135,6 +135,9 @@ fn build_sidebar(p: &Paint, active_page: Page, status: &str, tint: Color, model:
                 .on_press(move |ui: &mut Ui| {
                     ui.page = page;
                     ui.popup = None;
+                    if page == Page::Settings {
+                        ui.send(Cmd::RefreshMicrophones);
+                    }
                 })
                 .children(selected.then(|| {
                     el().key("nav-pill")

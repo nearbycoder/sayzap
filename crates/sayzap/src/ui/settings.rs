@@ -146,7 +146,13 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
         .current(mic_known)
         .width(240.0)
         .open(ui.popup_is("mic"))
-        .on_toggle(|ui: &mut Ui| ui.toggle_popup("mic"))
+        .on_toggle(|ui: &mut Ui| {
+            let opening = !ui.popup_is("mic");
+            ui.toggle_popup("mic");
+            if opening {
+                ui.send(Cmd::RefreshMicrophones);
+            }
+        })
         .on_close(|ui: &mut Ui| ui.popup = None)
         .on_choose(|ui: &mut Ui, v: &str, _| {
             ui.popup = None;
@@ -227,13 +233,25 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
     }
     let system = section(p, "system", "System", system_rows);
 
-    let about_status = ui
-        .snap
-        .update
-        .as_ref()
-        .map(|u| format!("Sayzap {} is available", u.version))
-        .or_else(|| ui.snap.update_status.clone())
-        .unwrap_or_else(|| format!("Version {} · Free and open source (MIT)", sayzap_core::APP_VERSION));
+    let about_status = match (&ui.snap.update, &ui.snap.update_status) {
+        (Some(u), Some(status)) => format!("Sayzap {} is available — {status}", u.version),
+        (Some(u), None) => format!("Sayzap {} is available", u.version),
+        (None, Some(status)) => status.clone(),
+        (None, None) => format!("Version {} · Free and open source (MIT)", sayzap_core::APP_VERSION),
+    };
+    let update_action = if ui.snap.update.is_some() {
+        if ui.snap.update_downloading {
+            rune_kit::Button::new("Downloading…")
+                .variant(rune_kit::ButtonVariant::Neutral)
+                .disabled(true)
+                .build(&p.k)
+                .key("settings-update-install")
+        } else {
+            cta(p, "settings-update-install", "Get the update", |ui: &mut Ui, _| ui.send(Cmd::InstallUpdate))
+        }
+    } else {
+        button(p, "settings-check-updates", "Check for updates", false, |ui: &mut Ui, _| ui.send(Cmd::CheckUpdates))
+    };
     let about_section = section(p, "about-settings", "About", vec![
         row_item(
             p,
@@ -247,11 +265,7 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
             "about-update-row",
             "Updates",
             Some(&about_status),
-            if ui.snap.update.is_some() {
-                cta(p, "settings-update-install", "Get the update", |ui: &mut Ui, _| ui.send(Cmd::InstallUpdate))
-            } else {
-                button(p, "settings-check-updates", "Check for updates", false, |ui: &mut Ui, _| ui.send(Cmd::CheckUpdates))
-            },
+            update_action,
         ),
     ]);
 

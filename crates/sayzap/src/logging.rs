@@ -10,7 +10,7 @@ const MAX_LOG_BYTES: u64 = 2 * 1024 * 1024;
 
 enum LogMsg {
     Line(String),
-    Flush,
+    Flush(Option<std::sync::mpsc::SyncSender<()>>),
 }
 
 struct FileLogger {
@@ -42,7 +42,10 @@ impl log::Log for FileLogger {
     }
 
     fn flush(&self) {
-        let _ = self.tx.try_send(LogMsg::Flush);
+        let (done_tx, done_rx) = std::sync::mpsc::sync_channel(1);
+        if self.tx.try_send(LogMsg::Flush(Some(done_tx))).is_ok() {
+            let _ = done_rx.recv_timeout(std::time::Duration::from_millis(250));
+        }
     }
 }
 
@@ -81,9 +84,12 @@ fn writer_loop(dir: PathBuf, rx: crossbeam_channel::Receiver<LogMsg>) {
                     }
                 }
             }
-            LogMsg::Flush => {
+            LogMsg::Flush(ack) => {
                 if let Some((writer, _)) = state.as_mut() {
                     let _ = writer.flush();
+                }
+                if let Some(tx) = ack {
+                    let _ = tx.send(());
                 }
             }
         }

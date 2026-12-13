@@ -1,6 +1,7 @@
 //! Sayzap's look: brand colours, type, icons and the small building blocks every page uses.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::LazyLock;
 
 use rune::tok::{self, radius, space, type_};
@@ -90,8 +91,12 @@ const SEP_KEYS: [&str; 16] = [
     "sep8", "sep9", "sep10", "sep11", "sep12", "sep13", "sep14", "sep15",
 ];
 
+type PaintSlot = Option<(u32, Rc<Paint>)>;
+
 thread_local! {
-    static PAINT_CACHE: RefCell<[Option<Paint>; 2]> = const { RefCell::new([None, None]) };
+    /// Keyed by `(dark, scale_bits)` so `Paint::new` returns an `Rc<Paint>` with zero heap
+    /// allocations or `Kit` clones per frame.
+    static PAINT_CACHE: RefCell<[PaintSlot; 2]> = const { RefCell::new([None, None]) };
 }
 
 /// Everything a view needs to paint itself.
@@ -112,7 +117,7 @@ pub struct Paint {
 }
 
 impl Paint {
-    fn build(dark: bool) -> Self {
+    fn build(dark: bool, scale: f32) -> Self {
         let b = &*BRAND;
         let bg = if dark { b.dark_bg } else { b.light_bg };
         let fg = if dark { b.dark_fg } else { b.light_fg };
@@ -139,18 +144,25 @@ impl Paint {
             bg,
             sidebar: if dark { b.dark_sidebar } else { b.light_sidebar },
             surface_inset: if dark { b.dark_inset } else { b.light_inset },
-            hair: 1.0,
+            hair: 1.0 / scale.max(1.0),
         }
     }
 
-    pub fn new(dark: bool, scale: f32) -> Self {
-        let mut p = PAINT_CACHE.with(|cache| {
+    pub fn new(dark: bool, scale: f32) -> Rc<Self> {
+        let clamped = scale.max(1.0);
+        let bits = clamped.to_bits();
+        PAINT_CACHE.with(|cache| {
             let mut slot = cache.borrow_mut();
             let idx = usize::from(dark);
-            slot[idx].get_or_insert_with(|| Self::build(dark)).clone()
-        });
-        p.hair = 1.0 / scale.max(1.0);
-        p
+            if let Some((cached_bits, rc)) = &slot[idx]
+                && *cached_bits == bits
+            {
+                return Rc::clone(rc);
+            }
+            let rc = Rc::new(Self::build(dark, clamped));
+            slot[idx] = Some((bits, Rc::clone(&rc)));
+            rc
+        })
     }
 
     pub fn muted(&self) -> Color {
@@ -419,9 +431,10 @@ pub fn note_with(p: &Paint, key: &str, message: &str, tint: Color, action: Optio
         .children(action)
 }
 
-/// A thin progress bar (0…1).
+/// A thin progress bar (0…1) with an accessible percentage name.
 pub fn bar(p: &Paint, key: &str, value: f32, tint: Color) -> El {
     let v = value.clamp(0.0, 1.0);
+    let pct = (v * 100.0).round() as u32;
     el().key(key.to_string())
         .h(7.0)
         .w_full()
@@ -429,6 +442,7 @@ pub fn bar(p: &Paint, key: &str, value: f32, tint: Color) -> El {
         .clip_rounded(3.5)
         .fill(p.t.control_track)
         .role("progressbar")
+        .label(format!("Download progress: {pct}%"))
         .range_value(v as f64 * 100.0, 0.0, 100.0)
         .child(
             el().key("fill")

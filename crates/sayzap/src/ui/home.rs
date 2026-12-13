@@ -1,5 +1,8 @@
 //! Home: how to dictate, whether Sayzap is ready, a box to try it, and today's numbers.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use rune::{Color, El, col, el, row, text};
 use sayzap_core::history::Stats;
 use sayzap_platform::HotkeySpec;
@@ -7,8 +10,35 @@ use sayzap_platform::HotkeySpec;
 use super::brand::*;
 use crate::state::{Cmd, MicState, Page, Ui};
 
+/// Cached hotkey formatting so repeated Home/Onboarding/Tray renders avoid reparsing `HotkeySpec`
+/// every frame.
 pub fn hotkey_label(spec: &str) -> String {
-    HotkeySpec::parse(spec).map(|h| h.to_string()).unwrap_or_else(|_| spec.to_string())
+    if spec.is_empty() {
+        return String::new();
+    }
+    thread_local! {
+        static CACHE: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+    }
+    CACHE.with(|c| {
+        let mut map = c.borrow_mut();
+        if let Some(cached) = map.get(spec) {
+            return cached.clone();
+        }
+        let formatted = HotkeySpec::parse(spec).map(|h| h.to_string()).unwrap_or_else(|_| spec.to_string());
+        if map.len() < 32 {
+            map.insert(spec.to_string(), formatted.clone());
+        }
+        formatted
+    })
+}
+
+fn hero_hint(ptt: &str, toggle: &str, double_tap_lock: bool) -> String {
+    match (double_tap_lock, !toggle.is_empty()) {
+        (true, true) => format!("Let go and your words land wherever your cursor is. Double-tap {ptt} for hands-free, or press {toggle} to toggle."),
+        (true, false) => format!("Let go and your words land wherever your cursor is. Double-tap {ptt} for hands-free."),
+        (false, true) => format!("Let go and your words land wherever your cursor is. Or press {toggle} to toggle."),
+        (false, false) => "Let go and your words land wherever your cursor is.".into(),
+    }
 }
 
 pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
@@ -46,13 +76,11 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
                 .child(text("and talk.").key("talk-word").font(H1).color(p.t.text)),
         )
         .child(
-            text(format!(
-                "Let go and your words land wherever your cursor is. Double-tap {ptt} for hands-free, or press {toggle} to toggle."
-            ))
-            .key("hero-help")
-            .wrap()
-            .font(BODY)
-            .color(p.muted()),
+            text(hero_hint(&ptt, &toggle, ui.settings.double_tap_lock))
+                .key("hero-help")
+                .wrap()
+                .font(BODY)
+                .color(p.muted()),
         )
         .child(
             row().key("hero-actions").gap(10.0).pt(2.0).center_y()

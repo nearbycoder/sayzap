@@ -68,11 +68,12 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
                 .child(button(p, "word-add-button", "Add", false, |ui: &mut Ui, _| add_word(ui))),
         );
 
-    // Replacements
+    // Replacements (memoized per row so typing in the add-replacement inputs skips rebuilding existing rows)
     let mut reps: Vec<El> = Vec::new();
     for (i, r) in ui.settings.replacements.iter().enumerate() {
-        reps.push(
-            row().key(format!("rep-{i}")).w_full().min_h(48.0).px(12.0).py(8.0).gap(10.0).center_y()
+        let row_key = format!("rep-{i}");
+        let row_el = rune::memo(row_key.clone(), (p.dark, p.hair.to_bits(), r.from.as_str(), r.to.as_str(), r.case_sensitive), || {
+            row().key(row_key).w_full().min_h(48.0).px(12.0).py(8.0).gap(10.0).center_y()
                 .child(text(format!("“{}”", r.from)).key("rep-from").max_w(240.0).shrink().min_w(0.0).truncate().font(BODY).color(p.t.text))
                 .child(text("→").key("rep-arrow").font(BODY).color(p.muted()).a11y_hidden())
                 .child(
@@ -98,8 +99,9 @@ pub fn view(ui: &Ui, p: &Paint, _overlays: &mut Vec<El>) -> El {
                         })
                         .build(&p.k)
                         .key("rep-remove"),
-                ),
-        );
+                )
+        });
+        reps.push(row_el);
     }
     reps.push(
         row().key("rep-add").w_full().px(12.0).py(10.0).gap(10.0).center_y()

@@ -190,7 +190,7 @@ fn chip_tint(style: &str) -> Color {
 
 fn waveform(h: &Hud) -> El {
     let wave_id = Arc::as_ptr(&h.wave) as usize;
-    rune::memo("hud-wave", wave_id, || {
+    rune::memo("wave", wave_id, || {
         let grad = &COLORS.gradient;
         let mut w = el().key("wave").size(Waveform::width(), WAVE_H).role("img").label("Microphone level");
         for i in 0..BARS {
@@ -303,7 +303,7 @@ pub fn pill(h: &Hud) -> El {
                     .looping(rune::LoopSpec::opacity(0.85, 0.0, 0.78, 1.0))
                     .a11y_hidden(),
             )
-            .child(text(label.clone()).key("working-label").shrink().min_w(0.0).truncate().font(LABEL).color(p.fg))
+            .child(text(label.clone()).key("working-label").shrink().min_w(0.0).truncate().font(LABEL).color(p.fg).live_region(rune::LiveRegion::Polite))
             .children(h.style.as_ref().map(style_chip)),
         Phase::Done(label) => row().key("done").gap(10.0).center_y().min_w(0.0)
             .child(
@@ -315,7 +315,7 @@ pub fn pill(h: &Hud) -> El {
                     .child(icon(&I_CHECK, 14.0).color(p.mint_ink))
                     .a11y_hidden(),
             )
-            .child(text(label.clone()).key("done-label").shrink().min_w(0.0).truncate().font(LABEL).color(p.fg)),
+            .child(text(label.clone()).key("done-label").shrink().min_w(0.0).truncate().font(LABEL).color(p.fg).live_region(rune::LiveRegion::Polite)),
         Phase::Error(label) => row().key("error").gap(10.0).center_y().min_w(0.0)
             .child(
                 el().key("err")
@@ -326,7 +326,7 @@ pub fn pill(h: &Hud) -> El {
                     .child(icon(&I_X, 12.0).color(p.tangerine_ink))
                     .a11y_hidden(),
             )
-            .child(text(label.clone()).key("error-label").shrink().min_w(0.0).truncate().font(LABEL).color(p.fg)),
+            .child(text(label.clone()).key("error-label").shrink().min_w(0.0).truncate().font(LABEL).color(p.fg).live_region(rune::LiveRegion::Polite)),
     };
 
     let max_w = SIZE.0 - 40.0;

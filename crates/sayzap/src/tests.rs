@@ -521,3 +521,46 @@ fn history_delete_emits_command_and_empty_disables_clear() {
     assert!(clear.disabled, "Clear all should be disabled when history is empty");
     let _ = &mut rt;
 }
+
+#[test]
+fn update_download_progress_and_errors_stay_visible_when_update_available() {
+    let mut rt = open(|ui| {
+        scenes::about(ui);
+        ui.snap.update = Some(UpdateView { version: "1.1.0".into(), notes: "Faster decoding".into(), url: "https://example.com".into() });
+        ui.snap.update_status = Some("Downloading the update…".into());
+        ui.snap.update_downloading = true;
+    });
+    assert!(text_of(&rt, "update-note").contains("Downloading the update…"));
+    let btn = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("update-install")).expect("update button");
+    assert!(btn.disabled, "Get the update button should be disabled while downloading");
+
+    rt.update(|ui, _| {
+        ui.page = Page::Settings;
+        ui.snap.update_downloading = false;
+        ui.snap.update_status = Some("Update download failed: timeout".into());
+    });
+    settle(&mut rt);
+    assert!(texts(&rt).contains("Update download failed: timeout"));
+}
+
+#[test]
+fn home_hint_respects_toggle_and_double_tap_settings() {
+    let rt = open(|ui| {
+        scenes::home(ui);
+        ui.settings.toggle_hotkey.clear();
+        ui.settings.double_tap_lock = false;
+    });
+    let hint = text_of(&rt, "hero-help");
+    assert!(!hint.contains("Double-tap"), "double-tap hint should be omitted when disabled: {hint}");
+    assert!(!hint.contains("to toggle"), "toggle hint should be omitted when shortcut is Off: {hint}");
+
+    let rt_pending = open(|ui| {
+        scenes::onboarding(ui, OnboardingStep::Models);
+        ui.settings.stt_model.clear();
+        ui.settings.llm_model.clear();
+        ui.snap.recommendation = None;
+        ui.snap.installed.clear();
+    });
+    let next_btn = rt_pending.elements().into_iter().find(|e| e.key.as_deref() == Some("ob-next")).expect("ob-next");
+    assert!(next_btn.disabled, "Onboarding Models button should be disabled while checking computer");
+}

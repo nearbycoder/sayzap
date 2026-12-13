@@ -49,6 +49,7 @@ pub fn demo_snapshot() -> Snapshot {
         }),
         update: None,
         update_status: None,
+        update_downloading: false,
         mic_devices: mics,
         bench: Some("8.0 s of audio transcribed in 236 ms (34× faster than real time)".into()),
         session: session.into(),

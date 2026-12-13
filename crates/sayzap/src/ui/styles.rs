@@ -60,10 +60,13 @@ fn style_card(ui: &Ui, p: &Paint, style: Style) -> El {
 }
 
 pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
-    let mut grid = col().key("style-grid").role("radiogroup").label("Default style").focus_group().w_full().auto_fit_columns(185.0).gap(10.0);
-    for style in Style::ALL {
-        grid = grid.child(style_card(ui, p, style));
-    }
+    let grid = rune::memo("style-grid", (p.dark, p.hair.to_bits(), ui.settings.default_style, ui.settings.ai_cleanup), || {
+        let mut grid = col().key("style-grid").role("radiogroup").label("Default style").focus_group().w_full().auto_fit_columns(185.0).gap(10.0);
+        for style in Style::ALL {
+            grid = grid.child(style_card(ui, p, style));
+        }
+        grid
+    });
     let llm_status = match (&ui.snap.engine.llm, ui.settings.ai_cleanup) {
         (_, false) => "Off: only the quick rules run (fillers, spacing, capitals).".to_string(),
         (Some(id), true) => format!("On: {} runs on this computer.", sayzap_core::models::get(id).map(|m| m.name).unwrap_or(id)),

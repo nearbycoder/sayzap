@@ -79,116 +79,119 @@ fn model_row(ui: &Ui, p: &Paint, m: &'static ModelSpec) -> El {
     let download = ui.snap.downloads.get(m.id);
     let id = m.id;
     let kind = m.kind;
-
-    // Right-hand control stays compact so titles never collide even at 780 px wide.
-    let action: El = if let Some(d) = download {
-        if d.error.is_some() {
-            button(p, "dl-retry", "Retry", false, move |ui: &mut Ui, _| ui.send(Cmd::Download(id.into())))
-        } else {
-            rune_kit::Button::new("Cancel")
-                .variant(rune_kit::ButtonVariant::Ghost)
-                .on_press(move |ui: &mut Ui| ui.send(Cmd::CancelDownload(id.into())))
-                .build(&p.k)
-                .key("dl-cancel")
-        }
-    } else if !installed {
-        button(p, "download", &format!("Download · {}", mb(m.size)), recommended, move |ui: &mut Ui, _| {
-            ui.send(Cmd::Download(id.into()));
-            // Only auto-select the newly downloaded model if the current choice isn't installed yet;
-            // otherwise keep the user's working model active until they click "Use".
-            let should_select = match kind {
-                Kind::Stt => ui.settings.stt_model.is_empty() || !ui.snap.is_installed(&ui.settings.stt_model),
-                Kind::Llm => ui.settings.llm_model.is_empty() || !ui.snap.is_installed(&ui.settings.llm_model),
-                Kind::Vad => false,
-            };
-            if should_select {
-                ui.change(|s| match kind {
-                    Kind::Stt => s.stt_model = id.into(),
-                    Kind::Llm => s.llm_model = id.into(),
-                    Kind::Vad => {}
-                });
+    let row_key = format!("model-{id}");
+    let memo_ver = (p.dark, p.hair.to_bits(), installed, selected, loaded, loading, recommended, download);
+    rune::memo(row_key.clone(), memo_ver, || {
+        // Right-hand control stays compact so titles never collide even at 780 px wide.
+        let action: El = if let Some(d) = download {
+            if d.error.is_some() {
+                button(p, "dl-retry", "Retry", false, move |ui: &mut Ui, _| ui.send(Cmd::Download(id.into())))
+            } else {
+                rune_kit::Button::new("Cancel")
+                    .variant(rune_kit::ButtonVariant::Ghost)
+                    .on_press(move |ui: &mut Ui| ui.send(Cmd::CancelDownload(id.into())))
+                    .build(&p.k)
+                    .key("dl-cancel")
             }
-        })
-    } else if selected {
-        let status_chip = if loaded {
-            chip(p, "in-use-chip", "In use", p.mint)
-        } else if loading {
-            chip(p, "in-use-chip", "Loading…", p.volt)
+        } else if !installed {
+            button(p, "download", &format!("Download · {}", mb(m.size)), recommended, move |ui: &mut Ui, _| {
+                ui.send(Cmd::Download(id.into()));
+                // Only auto-select the newly downloaded model if the current choice isn't installed yet;
+                // otherwise keep the user's working model active until they click "Use".
+                let should_select = match kind {
+                    Kind::Stt => ui.settings.stt_model.is_empty() || !ui.snap.is_installed(&ui.settings.stt_model),
+                    Kind::Llm => ui.settings.llm_model.is_empty() || !ui.snap.is_installed(&ui.settings.llm_model),
+                    Kind::Vad => false,
+                };
+                if should_select {
+                    ui.change(|s| match kind {
+                        Kind::Stt => s.stt_model = id.into(),
+                        Kind::Llm => s.llm_model = id.into(),
+                        Kind::Vad => {}
+                    });
+                }
+            })
+        } else if selected {
+            let status_chip = if loaded {
+                chip(p, "in-use-chip", "In use", p.mint)
+            } else if loading {
+                chip(p, "in-use-chip", "Loading…", p.volt)
+            } else {
+                chip(p, "in-use-chip", "Selected", p.mint)
+            };
+            row().key("in-use").gap(8.0).center_y()
+                .child(status_chip)
+                .children((m.kind != Kind::Vad).then(|| {
+                    rune_kit::IconButton::new(&I_TRASH)
+                        .label(format!("Delete {}", m.name))
+                        .on_press(move |ui: &mut Ui| ui.send(Cmd::DeleteModel(id.into())))
+                        .build(&p.k)
+                        .key("delete")
+                }))
         } else {
-            chip(p, "in-use-chip", "Selected", p.mint)
+            row().key("use").gap(8.0).center_y()
+                .child(button(p, "use-model", "Use", false, move |ui: &mut Ui, _| {
+                    ui.change(|s| match kind {
+                        Kind::Stt => s.stt_model = id.into(),
+                        Kind::Llm => s.llm_model = id.into(),
+                        Kind::Vad => {}
+                    })
+                }))
+                .child(
+                    rune_kit::IconButton::new(&I_TRASH)
+                        .label(format!("Delete {}", m.name))
+                        .on_press(move |ui: &mut Ui| ui.send(Cmd::DeleteModel(id.into())))
+                        .build(&p.k)
+                        .key("delete"),
+                )
         };
-        row().key("in-use").gap(8.0).center_y()
-            .child(status_chip)
-            .children((m.kind != Kind::Vad).then(|| {
-                rune_kit::IconButton::new(&I_TRASH)
-                    .label(format!("Delete {}", m.name))
-                    .on_press(move |ui: &mut Ui| ui.send(Cmd::DeleteModel(id.into())))
-                    .build(&p.k)
-                    .key("delete")
-            }))
-    } else {
-        row().key("use").gap(8.0).center_y()
-            .child(button(p, "use-model", "Use", false, move |ui: &mut Ui, _| {
-                ui.change(|s| match kind {
-                    Kind::Stt => s.stt_model = id.into(),
-                    Kind::Llm => s.llm_model = id.into(),
-                    Kind::Vad => {}
-                })
-            }))
+
+        // Full-width download bar or error strip sits cleanly below the model metadata.
+        let download_strip: Option<El> = download.map(|d| {
+            if let Some(err) = &d.error {
+                row().key("dl-error").w_full().gap(8.0).center_y().px(10.0).py(7.0).radius(8.0)
+                    .fill(p.tangerine.alpha(if p.dark { 0.14 } else { 0.09 }))
+                    .child(el().key("dl-err-dot").size(6.0, 6.0).radius(3.0).fill(p.tangerine).a11y_hidden())
+                    .child(text(err.clone()).key("dl-error-text").grow(1.0).shrink().min_w(0.0).wrap().font(SMALL).color(p.tangerine))
+            } else {
+                let frac = if d.total > 0 { d.done as f32 / d.total as f32 } else { 0.0 };
+                col().key("dl-progress").w_full().gap(6.0).pt(4.0)
+                    .child(
+                        row().key("dl-progress-head").w_full().justify_between().center_y()
+                            .child(text(format!("Downloading… {:.0}%", frac * 100.0)).key("dl-pct").font(MONO).color(p.volt))
+                            .child(text(format!("{} of {}", mb(d.done), mb(d.total))).key("dl-bytes").font(MONO).color(p.muted())),
+                    )
+                    .child(bar(p, "dl-bar", frac, p.volt))
+            }
+        });
+
+        col().key(row_key).w_full().px(14.0).py(12.0).gap(8.0)
+            .role("group").label(m.name)
             .child(
-                rune_kit::IconButton::new(&I_TRASH)
-                    .label(format!("Delete {}", m.name))
-                    .on_press(move |ui: &mut Ui| ui.send(Cmd::DeleteModel(id.into())))
-                    .build(&p.k)
-                    .key("delete"),
+                row().key("model-top").w_full().gap(14.0).center_y()
+                    .child(
+                        col().key("model-text").grow(1.0).shrink().min_w(0.0).gap(5.0)
+                            .child(
+                                row().key("model-head").w_full().min_w(0.0).gap(8.0).center_y().flex_wrap()
+                                    .child(text(m.name).key("model-name").font(H2).color(p.t.text))
+                                    .children(recommended.then(|| chip(p, "rec", "Recommended", p.volt)))
+                                    .child(text(mb(m.size)).key("model-size").font(MONO).color(p.muted())),
+                            )
+                            .child(text(m.blurb).key("model-blurb").w_full().wrap().font(SMALL).color(p.muted()))
+                            .child(
+                                row().key("model-meta").gap(14.0).center_y().flex_wrap()
+                                    .child(row().key("speed").gap(6.0).center_y().child(text("Speed").key("speed-l").font(SMALL).color(p.muted())).child(dots(p, "speed-dots", "Speed", m.speed, p.mint)))
+                                    .child(row().key("acc").gap(6.0).center_y().child(text("Accuracy").key("acc-l").font(SMALL).color(p.muted())).child(dots(p, "acc-dots", "Accuracy", m.accuracy, p.volt)))
+                                    .child(
+                                        el().key("model-license-pill").h(18.0).px(6.0).center().radius(5.0).fill(p.surface_inset)
+                                            .child(text(m.license).key("model-license").font(MICRO_MONO).color(p.muted())),
+                                    ),
+                            ),
+                    )
+                    .child(action),
             )
-    };
-
-    // Full-width download bar or error strip sits cleanly below the model metadata.
-    let download_strip: Option<El> = download.map(|d| {
-        if let Some(err) = &d.error {
-            row().key("dl-error").w_full().gap(8.0).center_y().px(10.0).py(7.0).radius(8.0)
-                .fill(p.tangerine.alpha(if p.dark { 0.14 } else { 0.09 }))
-                .child(el().key("dl-err-dot").size(6.0, 6.0).radius(3.0).fill(p.tangerine).a11y_hidden())
-                .child(text(err.clone()).key("dl-error-text").grow(1.0).shrink().min_w(0.0).wrap().font(SMALL).color(p.tangerine))
-        } else {
-            let frac = if d.total > 0 { d.done as f32 / d.total as f32 } else { 0.0 };
-            col().key("dl-progress").w_full().gap(6.0).pt(4.0)
-                .child(
-                    row().key("dl-progress-head").w_full().justify_between().center_y()
-                        .child(text(format!("Downloading… {:.0}%", frac * 100.0)).key("dl-pct").font(MONO).color(p.volt))
-                        .child(text(format!("{} of {}", mb(d.done), mb(d.total))).key("dl-bytes").font(MONO).color(p.muted())),
-                )
-                .child(bar(p, "dl-bar", frac, p.volt))
-        }
-    });
-
-    col().key(format!("model-{}", m.id)).w_full().px(14.0).py(12.0).gap(8.0)
-        .role("group").label(m.name)
-        .child(
-            row().key("model-top").w_full().gap(14.0).center_y()
-                .child(
-                    col().key("model-text").grow(1.0).shrink().min_w(0.0).gap(5.0)
-                        .child(
-                            row().key("model-head").w_full().min_w(0.0).gap(8.0).center_y().flex_wrap()
-                                .child(text(m.name).key("model-name").font(H2).color(p.t.text))
-                                .children(recommended.then(|| chip(p, "rec", "Recommended", p.volt)))
-                                .child(text(mb(m.size)).key("model-size").font(MONO).color(p.muted())),
-                        )
-                        .child(text(m.blurb).key("model-blurb").w_full().wrap().font(SMALL).color(p.muted()))
-                        .child(
-                            row().key("model-meta").gap(14.0).center_y().flex_wrap()
-                                .child(row().key("speed").gap(6.0).center_y().child(text("Speed").key("speed-l").font(SMALL).color(p.muted())).child(dots(p, "speed-dots", "Speed", m.speed, p.mint)))
-                                .child(row().key("acc").gap(6.0).center_y().child(text("Accuracy").key("acc-l").font(SMALL).color(p.muted())).child(dots(p, "acc-dots", "Accuracy", m.accuracy, p.volt)))
-                                .child(
-                                    el().key("model-license-pill").h(18.0).px(6.0).center().radius(5.0).fill(p.surface_inset)
-                                        .child(text(m.license).key("model-license").font(MICRO_MONO).color(p.muted())),
-                                ),
-                        ),
-                )
-                .child(action),
-        )
-        .children(download_strip)
+            .children(download_strip)
+    })
 }
 
 pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {

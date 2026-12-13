@@ -131,7 +131,7 @@ fn main() {
             .options(OverlayOptions { prewarm: true, ..Default::default() }),
         Hud::new(wave.clone(), elapsed.clone()),
     );
-    let tray = tray::create(handle.clone(), cmd_tx.clone());
+    let tray = tray::create(handle.clone(), cmd_tx.clone(), &settings);
 
     let init_settings = settings.clone();
     let init_handle = handle.clone();
@@ -153,10 +153,12 @@ fn main() {
         }
     });
 
-    let _controller = Controller::spawn(paths, settings, Ports { ui: Some(handle.clone()), hud: Some(hud_handle), tray: Some(tray.clone()) }, wave, elapsed, cmd_rx);
+    let controller = Controller::spawn(paths, settings, Ports { ui: Some(handle.clone()), hud: Some(hud_handle), tray: Some(tray.clone()) }, wave, elapsed, cmd_rx);
     app.run();
     let _ = cmd_tx.send(Cmd::Quit);
     tray.close();
+    let _ = controller.join();
+    log::logger().flush();
 }
 
 #[cfg(test)]

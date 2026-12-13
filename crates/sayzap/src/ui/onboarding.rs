@@ -77,6 +77,7 @@ fn frame(
     body: &str,
     content: Option<El>,
     primary: Action<'_>,
+    primary_disabled: bool,
     secondary: Option<Action<'_>>,
 ) -> El {
     let b = &*BRAND;
@@ -122,7 +123,15 @@ fn frame(
                         .child(
                             row().key("ob-actions").gap(10.0).pt(6.0).center_y()
                                 .children(secondary.map(|(label, f)| button(p, "ob-secondary", label, false, f)))
-                                .child(cta(p, "ob-next", primary.0, primary.1)),
+                                .child(if primary_disabled {
+                                    rune_kit::Button::new(primary.0)
+                                        .variant(rune_kit::ButtonVariant::Neutral)
+                                        .disabled(true)
+                                        .build(&p.k)
+                                        .key("ob-next")
+                                } else {
+                                    cta(p, "ob-next", primary.0, primary.1)
+                                }),
                         )
                         .children(show_back_link.then(|| link(p, "ob-back", "Back", |ui: &mut Ui, _| back(ui)))),
                 ),
@@ -157,6 +166,7 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
                 .child(chip(p, "pt-langs", "99 languages", p.volt))
                 .child(chip(p, "pt-free", "Free & open source", p.pop))),
             ("Get started", |ui, _| next(ui)),
+            false,
             None,
         ),
         OnboardingStep::Microphone => {
@@ -188,6 +198,7 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
                 body,
                 None,
                 primary,
+                false,
                 secondary,
             )
         }
@@ -205,6 +216,7 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
                 },
                 None,
                 if ok { ("Continue", |ui, _| next(ui)) } else { ("Open Accessibility settings", |ui, _| ui.send(Cmd::RequestAccessibility)) },
+                false,
                 if ok { None } else { Some(("I'll do it later", |ui, _| next(ui))) },
             )
         }
@@ -234,6 +246,7 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
                 Some(col().key("ob-hotkey").gap(8.0).items_center().child(select)
                     .children(s.hotkey_error.as_ref().map(|e| text(e.clone()).key("ob-hotkey-error").wrap().font(SMALL).color(p.tangerine)))),
                 ("Continue", |ui, _| next(ui)),
+                false,
                 None,
             )
         }
@@ -266,6 +279,7 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
             let all_ready = stt.is_some() && [stt, llm].into_iter().flatten().all(|m| s.is_installed(m.id));
             let downloading = !s.downloads.is_empty() && s.downloads.values().all(|d| d.error.is_none());
             let has_error = s.downloads.values().any(|d| d.error.is_some());
+            let checking = stt.is_none();
             frame(
                 p,
                 OnboardingStep::Models,
@@ -277,6 +291,8 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
                     ("Continue", |ui, _| next(ui))
                 } else if downloading {
                     ("Continue while downloading", |ui, _| next(ui))
+                } else if checking {
+                    ("Checking computer…", |_, _| {})
                 } else {
                     (if has_error { "Retry download" } else { "Download" }, |ui, _| {
                         let stt_id = if !ui.settings.stt_model.is_empty() {
@@ -296,6 +312,7 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
                         }
                     })
                 },
+                checking,
                 if !all_ready && !downloading { Some(("Skip for now", |ui, _| next(ui))) } else { None },
             )
         }
@@ -307,6 +324,7 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
             &format!("Click the box, hold {ptt}, and say: “Um, let's meet on Tuesday — no wait, Wednesday.”"),
             Some(rune_kit::TextArea::new(&ui.try_edit).label("Practice area").placeholder("Your words appear here…").on_edit(|ui: &mut Ui| &mut ui.try_edit).build(&p.k).key("ob-try-area").w_full().min_h(90.0)),
             ("Looks good", |ui, _| next(ui)),
+            false,
             None,
         ),
         OnboardingStep::Done => frame(
@@ -320,6 +338,7 @@ pub fn view(ui: &Ui, p: &Paint, overlays: &mut Vec<El>) -> El {
                 finish(ui);
                 tx.close_window();
             }),
+            false,
             Some(("Open Sayzap", |ui, _| finish(ui))),
         ),
     }
