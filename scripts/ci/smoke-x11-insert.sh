@@ -12,8 +12,9 @@ cargo build -q --release -p sayzap-platform --example type_text
 LC_ALL=C.UTF-8 xterm -u8 -geometry 80x10+0+0 -e "cat > '$out'" &
 term=$!
 sleep 2
-wid=$(xdotool search --sync --onlyvisible --class xterm | head -1)
-xdotool windowactivate --sync "$wid" 2>/dev/null || xdotool windowfocus --sync "$wid"
+wid=$(timeout 30 xdotool search --sync --onlyvisible --class xterm | head -1 || true)
+[[ -n "$wid" ]] || { echo "FAIL: xterm window did not appear within 30s"; exit 1; }
+timeout 15 xdotool windowactivate --sync "$wid" 2>/dev/null || timeout 15 xdotool windowfocus --sync "$wid"
 sleep 0.5
 target/release/examples/type_text type "Hello from Sayzap, café 42.
 "

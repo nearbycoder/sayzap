@@ -8,8 +8,13 @@
   <description>
     <p>Hold a key, speak, and clean, punctuated text appears in whatever app has focus. Speech recognition and AI cleanup run locally — nothing leaves your computer.</p>
   </description>
+  <developer id="io.github.nearbycoder">
+    <name>nearbycoder</name>
+  </developer>
   <launchable type="desktop-id">io.github.nearbycoder.Sayzap.desktop</launchable>
   <url type="homepage">https://nearbycoder.github.io/sayzap-site/</url>
+  <url type="bugtracker">https://github.com/nearbycoder/sayzap/issues</url>
+  <url type="vcs-browser">https://github.com/nearbycoder/sayzap</url>
   <releases>
     <release version="@VERSION@" date="@DATE@"/>
   </releases>

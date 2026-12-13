@@ -49,6 +49,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: quick
+      - name: Validate Linux desktop & AppStream metadata
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq appstream desktop-file-utils
+          VERSION=$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)"/\1/')
+          sed -e "s|@EXEC@|/opt/sayzap/sayzap|" packaging/linux/sayzap.desktop > "$RUNNER_TEMP/io.github.nearbycoder.Sayzap.desktop"
+          sed -e "s|@VERSION@|$VERSION|" -e "s|@DATE@|$(date +%Y-%m-%d)|" packaging/linux/metainfo.xml > "$RUNNER_TEMP/io.github.nearbycoder.Sayzap.metainfo.xml"
+          desktop-file-validate "$RUNNER_TEMP/io.github.nearbycoder.Sayzap.desktop"
+          appstreamcli validate --no-net "$RUNNER_TEMP/io.github.nearbycoder.Sayzap.metainfo.xml"
       - name: Dependency licenses allow free public redistribution (all platforms)
         run: |
           for t in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-apple-darwin x86_64-apple-darwin; do
@@ -70,7 +79,7 @@ jobs:
             mesa-vulkan-drivers libvulkan-dev espeak-ng xvfb xterm xdotool dpkg-dev desktop-file-utils
       - name: Vulkan SDK version
         run: |
-          VER=$(curl -fsSL https://vulkan.lunarg.com/sdk/latest/linux.json | python3 -c 'import sys,json;print(json.load(sys.stdin)["linux"])')
+          VER=$(curl -fsSL --retry 3 --retry-delay 2 https://vulkan.lunarg.com/sdk/latest/linux.json | python3 -c 'import sys,json;print(json.load(sys.stdin)["linux"])')
           echo "VULKAN_VERSION=$VER" >> $GITHUB_ENV
       - uses: actions/cache@v6
         with:
@@ -80,7 +89,7 @@ jobs:
         run: |
           if [ ! -d ~/vulkan-sdk/$VULKAN_VERSION ]; then
             mkdir -p ~/vulkan-sdk
-            curl -fsSL "https://sdk.lunarg.com/sdk/download/$VULKAN_VERSION/linux/vulkansdk-linux-x86_64-$VULKAN_VERSION.tar.xz" | tar -xJ -C ~/vulkan-sdk
+            curl -fsSL --retry 3 --retry-delay 2 "https://sdk.lunarg.com/sdk/download/$VULKAN_VERSION/linux/vulkansdk-linux-x86_64-$VULKAN_VERSION.tar.xz" | tar -xJ -C ~/vulkan-sdk
           fi
           echo "VULKAN_SDK=$HOME/vulkan-sdk/$VULKAN_VERSION/x86_64" >> $GITHUB_ENV
           echo "$HOME/vulkan-sdk/$VULKAN_VERSION/x86_64/bin" >> $GITHUB_PATH
@@ -93,8 +102,12 @@ jobs:
         run: cargo test --release --workspace --exclude sayzap-engine --exclude sayzap-whisper-sys
       - name: Engine tests
         run: cargo test --release -p sayzap-engine --features vulkan,dynamic-backends
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/sayzap-tools
+          key: appimagetool-1.9.1-x86_64
       - name: Package (AppImage + deb)
-        run: packaging/linux/package.sh
+        run: SAYZAP_TOOLS_CACHE="$HOME/.cache/sayzap-tools" packaging/linux/package.sh
       - uses: actions/cache@v6
         with:
           path: ~/.cache/sayzap-smoke
@@ -120,6 +133,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: sayzap-linux
+          retention-days: 14
           path: |
             packaging/out/Sayzap-Linux-x86_64.AppImage
             packaging/out/Sayzap-Linux-amd64.deb
@@ -128,6 +142,7 @@ jobs:
         if: always()
         with:
           name: screens-linux
+          retention-days: 7
           path: packaging/out/screens-linux
 
   windows:
@@ -228,6 +243,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: sayzap-windows
+          retention-days: 14
           path: |
             packaging/out/Sayzap-Windows-x64-Setup.exe
             packaging/out/Sayzap-Windows-x64-portable.zip
@@ -264,6 +280,7 @@ jobs:
         if: always()
         with:
           name: screens-windows
+          retention-days: 7
           path: packaging/out/screens-windows
 
   macos:
@@ -318,12 +335,14 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: sayzap-macos
+          retention-days: 14
           path: packaging/out/Sayzap-macOS-universal.dmg
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: screens-macos
+          retention-days: 7
           path: packaging/out/screens-macos
 
   release:
@@ -340,6 +359,7 @@ jobs:
           key: quick
       - uses: actions/download-artifact@v8
         with:
+          pattern: sayzap-*
           path: dist
       - name: Stage installers
         run: |
@@ -366,7 +386,5 @@ jobs:
             --version "$VERSION" \
             --dir release \
             --repo "${{ github.repository }}" \
-            --update-key env:SAYZAP_UPDATE_SIGNING_KEY \
-            --no-site-update \
-            --publish \
+            --publish-only \
             "${PRE_FLAG[@]}"

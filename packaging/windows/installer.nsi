@@ -5,6 +5,7 @@ SetCompressor /SOLID lzma
 RequestExecutionLevel user
 
 !include "MUI2.nsh"
+!include "FileFunc.nsh"
 
 !define APPNAME "Sayzap"
 !define APPEXE "sayzap.exe"
@@ -43,6 +44,11 @@ Section "Sayzap" SecMain
   nsExec::Exec 'taskkill /IM sayzap-engine.exe /F'
   Sleep 400
   SetOutPath "$INSTDIR"
+  ; Remove stale backend DLLs and resource/license trees from older versions on upgrade.
+  Delete "$INSTDIR\ggml-*.dll"
+  Delete "$INSTDIR\llama*.dll"
+  RMDir /r "$INSTDIR\resources"
+  RMDir /r "$INSTDIR\licenses"
   File /r "${SRCDIR}\*.*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\Sayzap" "InstallDir" "$INSTDIR"
@@ -53,13 +59,17 @@ Section "Sayzap" SecMain
   DeleteRegKey HKCU "Software\Classes\sayzap"
 
   ; Apps & features
+  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+  IntFmt $0 "0x%08X" $0
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayName" "Sayzap"
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINSTKEY}" "Publisher" "Sayzap"
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayIcon" "$INSTDIR\${APPEXE},0"
   WriteRegStr HKCU "${UNINSTKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegStr HKCU "${UNINSTKEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegStr HKCU "${UNINSTKEY}" "URLInfoAbout" "https://nearbycoder.github.io/sayzap-site/"
+  WriteRegDWORD HKCU "${UNINSTKEY}" "EstimatedSize" "$0"
   WriteRegDWORD HKCU "${UNINSTKEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTKEY}" "NoRepair" 1
 SectionEnd
@@ -69,7 +79,13 @@ Section "Uninstall"
   nsExec::Exec 'taskkill /IM sayzap-engine.exe /F'
   Sleep 400
   Delete "$SMPROGRAMS\Sayzap.lnk"
-  RMDir /r "$INSTDIR"
+  Delete "$INSTDIR\sayzap.exe"
+  Delete "$INSTDIR\sayzap-engine.exe"
+  Delete "$INSTDIR\Uninstall.exe"
+  Delete "$INSTDIR\*.dll"
+  RMDir /r "$INSTDIR\resources"
+  RMDir /r "$INSTDIR\licenses"
+  RMDir "$INSTDIR"
   DeleteRegKey HKCU "Software\Classes\sayzap"
   DeleteRegKey HKCU "${UNINSTKEY}"
   DeleteRegKey HKCU "Software\Sayzap"

@@ -9,5 +9,5 @@ Terminal=false
 Categories=Utility;Accessibility;
 Keywords=dictation;speech;voice;transcription;whisper;
 StartupNotify=false
-StartupWMClass=sayzap
+StartupWMClass=io.github.nearbycoder.Sayzap
 X-GNOME-UsesNotifications=true

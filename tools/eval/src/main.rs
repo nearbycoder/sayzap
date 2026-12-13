@@ -80,8 +80,15 @@ fn main() {
         println!("engine ready in {} ms; gpu {:?}; {} device(s)", t0.elapsed().as_millis(), gpu_backend, devices.len());
     }
     engine.send(&Request::LoadStt { path: models.join(&stt).display().to_string(), use_gpu: true, flash_attn: true }).unwrap();
-    let loaded = engine.wait_for(Duration::from_secs(120), |e| matches!(e, Event::Loaded { .. } | Event::Error { .. })).unwrap();
-    println!("stt: {loaded:?}");
+    let loaded = engine.wait_for(Duration::from_secs(120), |e| matches!(e, Event::Loaded { .. } | Event::Error { .. }));
+    match &loaded {
+        Some(Event::Loaded { .. }) => println!("stt: {loaded:?}"),
+        other => {
+            eprintln!("error: failed to load STT model: {other:?}");
+            engine.shutdown();
+            std::process::exit(1);
+        }
+    }
     let vad = models.join("ggml-silero-v6.2.0.bin");
     if vad.exists() {
         engine.send(&Request::LoadVad { path: vad.display().to_string() }).unwrap();
@@ -92,11 +99,19 @@ fn main() {
     }
     if let Some(llm) = &llm {
         engine.send(&Request::LoadLlm { path: models.join(llm).display().to_string(), use_gpu: true, n_ctx: 4096, format: ChatFormat::ChatmlNoThink }).unwrap();
-        let l = engine.wait_for(Duration::from_secs(180), |e| matches!(e, Event::Loaded { .. } | Event::Error { .. })).unwrap();
-        println!("llm: {l:?}");
+        let l = engine.wait_for(Duration::from_secs(180), |e| matches!(e, Event::Loaded { .. } | Event::Error { .. }));
+        match &l {
+            Some(Event::Loaded { .. }) => println!("llm: {l:?}"),
+            other => {
+                eprintln!("error: failed to load LLM model: {other:?}");
+                engine.shutdown();
+                std::process::exit(1);
+            }
+        }
     }
 
     let mut finals_ms = Vec::new();
+    let mut failed_clips = 0usize;
     for (i, clip) in clips.iter().enumerate() {
         let samples = read_wav(clip);
         let id = i as u64 + 1;
@@ -132,6 +147,7 @@ fn main() {
         let latency = released.elapsed().as_millis();
         let Some(Event::Final { text, language, decode_ms, .. }) = fin else {
             println!("  FAILED: {fin:?}");
+            failed_clips += 1;
             continue;
         };
         finals_ms.push(latency);
@@ -164,4 +180,8 @@ fn main() {
         println!("\nrelease→final latency: median {} ms, max {} ms", finals_ms[finals_ms.len() / 2], finals_ms.last().unwrap());
     }
     engine.shutdown();
+    if failed_clips > 0 {
+        eprintln!("error: {failed_clips} clip(s) failed transcription");
+        std::process::exit(1);
+    }
 }

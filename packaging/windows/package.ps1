@@ -44,7 +44,7 @@ if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force "$stage\resources", "$stage\licenses" | Out-Null
 
 Copy-Item target\release\sayzap.exe $stage
-& bash scripts/stage-engine.sh target/release ($stage -replace '\\', '/')
+& bash scripts/stage-engine.sh --require-dynamic target/release ($stage -replace '\\', '/')
 if ($LASTEXITCODE) { throw "staging the engine failed" }
 Copy-Item crates\sayzap\resources\ggml-silero-v6.2.0.bin "$stage\resources\"
 Copy-Item THIRD_PARTY_NOTICES.md, LICENSE "$stage\licenses\"

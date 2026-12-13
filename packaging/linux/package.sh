@@ -30,7 +30,7 @@ stage_payload() {
   local d="$1"
   mkdir -p "$d/resources" "$d/licenses"
   cp target/release/sayzap "$d/"
-  scripts/stage-engine.sh target/release "$d"
+  scripts/stage-engine.sh --require-dynamic target/release "$d"
   cp crates/sayzap/resources/ggml-silero-v6.2.0.bin "$d/resources/"
   cp THIRD_PARTY_NOTICES.md "$d/licenses/"
   python3 scripts/release/rust-licenses.py --target x86_64-unknown-linux-gnu --out "$d/licenses/RUST_CRATES.md"
@@ -67,7 +67,7 @@ rm -rf "$DEB"
 mkdir -p "$DEB/opt/sayzap" "$DEB/usr/bin"
 cp -a "$STAGE/." "$DEB/opt/sayzap/"
 ln -s /opt/sayzap/sayzap "$DEB/usr/bin/sayzap"
-install_shared "$DEB" "/opt/sayzap/sayzap %U"
+install_shared "$DEB" "/opt/sayzap/sayzap"
 mkdir -p "$DEB/DEBIAN"
 DEBVER=$(echo "$VERSION" | sed 's/-/~/')
 INSTALLED=$(du -sk "$DEB" | cut -f1)
@@ -105,7 +105,7 @@ rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/lib/sayzap" "$APPDIR/usr/bin"
 cp -a "$STAGE/." "$APPDIR/usr/lib/sayzap/"
 ln -s ../lib/sayzap/sayzap "$APPDIR/usr/bin/sayzap"
-install_shared "$APPDIR" "sayzap %U"
+install_shared "$APPDIR" "sayzap"
 cp "$APPDIR/usr/share/applications/$APPID.desktop" "$APPDIR/$APPID.desktop"
 cp assets/icons/icon-256.png "$APPDIR/$APPID.png"
 cp assets/icons/icon-256.png "$APPDIR/.DirIcon"
@@ -115,9 +115,21 @@ HERE="$(dirname "$(readlink -f "$0")")"
 exec "$HERE/usr/lib/sayzap/sayzap" "$@"
 EOF
 chmod +x "$APPDIR/AppRun"
-TOOL="$OUT/appimagetool"
-if [[ ! -x "$TOOL" ]]; then
-  curl -fsSL --retry 3 --retry-delay 2 -o "$TOOL.part" "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+APPIMAGETOOL_VERSION="1.9.1"
+APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage"
+APPIMAGETOOL_SHA256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
+TOOLS_CACHE="${SAYZAP_TOOLS_CACHE:-$OUT}"
+mkdir -p "$TOOLS_CACHE"
+TOOL="$TOOLS_CACHE/appimagetool-${APPIMAGETOOL_VERSION}-x86_64.AppImage"
+verify_appimagetool() {
+  local sum
+  sum=$(sha256sum < "$1" | cut -d' ' -f1)
+  [[ "$sum" == "$APPIMAGETOOL_SHA256" ]]
+}
+if [[ ! -x "$TOOL" ]] || ! verify_appimagetool "$TOOL"; then
+  rm -f "$TOOL" "$TOOL.part"
+  curl -fsSL --retry 3 --retry-delay 2 -o "$TOOL.part" "$APPIMAGETOOL_URL"
+  verify_appimagetool "$TOOL.part" || { echo "FAIL: appimagetool SHA-256 mismatch" >&2; rm -f "$TOOL.part"; exit 1; }
   chmod +x "$TOOL.part"
   mv "$TOOL.part" "$TOOL"
 fi
