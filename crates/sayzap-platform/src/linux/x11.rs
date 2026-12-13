@@ -1,7 +1,7 @@
 //! X11: event-driven global key watching with XInput2 raw events (no grabs, zero idle polling),
 //! typing with XTest, and pipelined active-window queries.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossbeam_channel::Sender;
@@ -216,17 +216,19 @@ pub fn watch(spec: &HotkeySpec, sink: Sender<KeyInput>) -> Result<WatchHandle, W
                         let sym = syms.first().copied().unwrap_or(0);
                         let is_target = syms.iter().take(2).any(|s| targets.contains(s));
                         let mut current = Mods::default();
-                        for (kc, &is_down) in down.iter().enumerate() {
-                            if !is_down {
-                                continue;
-                            }
-                            for &s in keymap.keysyms_of(kc as u8).iter().take(2) {
-                                match s {
-                                    XK_CONTROL_L | XK_CONTROL_R => current.ctrl = true,
-                                    XK_ALT_L | XK_ALT_R | XK_ISO_LEVEL3_SHIFT | XK_META_L => current.alt = true,
-                                    XK_SHIFT_L | XK_SHIFT_R => current.shift = true,
-                                    XK_SUPER_L | XK_SUPER_R | XK_META_R => current.meta = true,
-                                    _ => {}
+                        if mods.is_some() {
+                            for (kc, &is_down) in down.iter().enumerate() {
+                                if !is_down {
+                                    continue;
+                                }
+                                for &s in keymap.keysyms_of(kc as u8).iter().take(2) {
+                                    match s {
+                                        XK_CONTROL_L | XK_CONTROL_R => current.ctrl = true,
+                                        XK_ALT_L | XK_ALT_R | XK_ISO_LEVEL3_SHIFT | XK_META_L => current.alt = true,
+                                        XK_SHIFT_L | XK_SHIFT_R => current.shift = true,
+                                        XK_SUPER_L | XK_SUPER_R | XK_META_R => current.meta = true,
+                                        _ => {}
+                                    }
                                 }
                             }
                         }
@@ -267,6 +269,54 @@ pub fn watch(spec: &HotkeySpec, sink: Sender<KeyInput>) -> Result<WatchHandle, W
     }))
 }
 
+struct X11Client {
+    conn: RustConnection,
+    root: Window,
+    active_atom: u32,
+    utf8_atom: Option<u32>,
+    name_atom: Option<u32>,
+    pid_atom: Option<u32>,
+}
+
+impl X11Client {
+    fn connect() -> Result<Self, String> {
+        let (conn, screen) = x11rb::connect(None).map_err(|e| e.to_string())?;
+        let root = conn.setup().roots[screen].root;
+        // Pipeline all 4 intern_atom requests once per X11 connection instead of every dictation.
+        let c_active = conn.intern_atom(false, b"_NET_ACTIVE_WINDOW").map_err(|e| e.to_string())?;
+        let c_utf8 = conn.intern_atom(false, b"UTF8_STRING").map_err(|e| e.to_string())?;
+        let c_name = conn.intern_atom(false, b"_NET_WM_NAME").map_err(|e| e.to_string())?;
+        let c_pid = conn.intern_atom(false, b"_NET_WM_PID").map_err(|e| e.to_string())?;
+        let active_atom = c_active.reply().map_err(|e| e.to_string())?.atom;
+        let utf8_atom = c_utf8.reply().ok().map(|r| r.atom);
+        let name_atom = c_name.reply().ok().map(|r| r.atom);
+        let pid_atom = c_pid.reply().ok().map(|r| r.atom);
+        Ok(Self { conn, root, active_atom, utf8_atom, name_atom, pid_atom })
+    }
+}
+
+static X11_CLIENT: Mutex<Option<X11Client>> = Mutex::new(None);
+
+fn with_client<R>(mut f: impl FnMut(&X11Client) -> Result<R, String>) -> Result<R, String> {
+    let mut slot = X11_CLIENT.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.is_none() {
+        *slot = Some(X11Client::connect()?);
+    }
+    match f(slot.as_ref().expect("connected")) {
+        Ok(v) => Ok(v),
+        Err(_) => {
+            // Reconnect once in case the X11 server restarted or dropped our cached socket.
+            *slot = None;
+            let fresh = X11Client::connect()?;
+            let res = f(&fresh);
+            if res.is_ok() {
+                *slot = Some(fresh);
+            }
+            res
+        }
+    }
+}
+
 struct XTestGuard<'a> {
     conn: &'a RustConnection,
     root: Window,
@@ -291,56 +341,68 @@ impl Drop for XTestGuard<'_> {
 /// Types text with XTest, remapping a spare keycode for characters the layout lacks.
 /// If `require_layout` is true, returns `Ok(false)` without typing if any character needs remapping.
 pub fn type_text_if_ready(text: &str, require_layout: bool) -> Result<bool, String> {
-    let (conn, screen) = x11rb::connect(None).map_err(|e| e.to_string())?;
-    let root = conn.setup().roots[screen].root;
-    let mut keymap = Keymap::load(&conn).ok_or("couldn't read the keymap")?;
-    if require_layout && !text.chars().filter_map(super::keysym_opt).all(|sym| keymap.find(sym).is_some()) {
-        return Ok(false);
-    }
-    let shift = keymap.find(XK_SHIFT_L).map(|(k, _)| k);
-    let spare = keymap.spare();
-    let fake = |kind: u8, code: u8| -> Result<(), String> {
-        conn.xtest_fake_input(kind, code, x11rb::CURRENT_TIME, root, 0, 0, 0).map_err(|e| e.to_string())?;
-        Ok(())
-    };
-    const PRESS: u8 = 2;
-    const RELEASE: u8 = 3;
-    let mut guard = XTestGuard { conn: &conn, root, shift_down: None, remapped: None };
-    let chars: Vec<u32> = text.chars().filter_map(super::keysym_opt).collect();
-    for (idx, sym) in chars.iter().copied().enumerate() {
-        let (code, needs_shift) = match keymap.find(sym) {
-            Some(found) => found,
-            None => {
-                let k = spare.ok_or("no spare keycode to type this character")?;
-                if guard.remapped.is_none() {
-                    guard.remapped = Some((k, keymap.per as u8, keymap.keysyms_of(k).to_vec()));
-                }
-                let syms = vec![sym; keymap.per];
-                conn.change_keyboard_mapping(1, k, keymap.per as u8, &syms).map_err(|e| e.to_string())?;
-                // A round trip makes sure the server applied the new mapping.
-                conn.get_input_focus().map_err(|e| e.to_string())?.reply().map_err(|e| e.to_string())?;
-                // The client must see the new mapping before the key arrives.
-                std::thread::sleep(std::time::Duration::from_millis(12));
-                let i = (k - keymap.min) as usize * keymap.per;
-                keymap.syms[i..i + keymap.per].copy_from_slice(&syms);
-                (k, false)
-            }
+    with_client(|client| {
+        let conn = &client.conn;
+        let root = client.root;
+        let mut keymap = Keymap::load(conn).ok_or("couldn't read the keymap")?;
+        if require_layout && !text.chars().filter_map(super::keysym_opt).all(|sym| keymap.find(sym).is_some()) {
+            return Ok(false);
+        }
+        let shift = keymap.find(XK_SHIFT_L).map(|(k, _)| k);
+        let spare = keymap.spare();
+        let fake = |kind: u8, code: u8| -> Result<(), String> {
+            conn.xtest_fake_input(kind, code, x11rb::CURRENT_TIME, root, 0, 0, 0).map_err(|e| e.to_string())?;
+            Ok(())
         };
-        if needs_shift && let Some(s) = shift {
-            fake(PRESS, s)?;
-            guard.shift_down = Some(s);
+        const PRESS: u8 = 2;
+        const RELEASE: u8 = 3;
+        const BATCH_CHARS: usize = 16;
+        let mut guard = XTestGuard { conn, root, shift_down: None, remapped: None };
+        let chars: Vec<u32> = text.chars().filter_map(super::keysym_opt).collect();
+        let mut in_batch = 0usize;
+        for (idx, sym) in chars.iter().copied().enumerate() {
+            let (code, needs_shift, remapped_now) = match keymap.find(sym) {
+                Some((code, needs_shift)) => (code, needs_shift, false),
+                None => {
+                    if in_batch > 0 {
+                        conn.flush().map_err(|e| e.to_string())?;
+                        in_batch = 0;
+                    }
+                    let k = spare.ok_or("no spare keycode to type this character")?;
+                    if guard.remapped.is_none() {
+                        guard.remapped = Some((k, keymap.per as u8, keymap.keysyms_of(k).to_vec()));
+                    }
+                    let syms = vec![sym; keymap.per];
+                    conn.change_keyboard_mapping(1, k, keymap.per as u8, &syms).map_err(|e| e.to_string())?;
+                    // A round trip makes sure the server applied the new mapping.
+                    conn.get_input_focus().map_err(|e| e.to_string())?.reply().map_err(|e| e.to_string())?;
+                    // The client must see the new mapping before the key arrives.
+                    std::thread::sleep(std::time::Duration::from_millis(12));
+                    let i = (k - keymap.min) as usize * keymap.per;
+                    keymap.syms[i..i + keymap.per].copy_from_slice(&syms);
+                    (k, false, true)
+                }
+            };
+            if needs_shift && let Some(s) = shift {
+                fake(PRESS, s)?;
+                guard.shift_down = Some(s);
+            }
+            fake(PRESS, code)?;
+            fake(RELEASE, code)?;
+            if let Some(s) = guard.shift_down.take() {
+                fake(RELEASE, s)?;
+            }
+            in_batch += 1;
+            if remapped_now || in_batch >= BATCH_CHARS || idx + 1 == chars.len() {
+                conn.flush().map_err(|e| e.to_string())?;
+                in_batch = 0;
+                if idx + 1 < chars.len() {
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
+            }
         }
-        fake(PRESS, code)?;
-        fake(RELEASE, code)?;
-        if let Some(s) = guard.shift_down.take() {
-            fake(RELEASE, s)?;
-        }
-        conn.flush().map_err(|e| e.to_string())?;
-        if idx + 1 < chars.len() {
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
-    }
-    Ok(true)
+        Ok(true)
+    })
 }
 
 /// Types text with XTest, remapping a spare keycode for characters the layout lacks.
@@ -351,68 +413,69 @@ pub fn type_text(text: &str) -> Result<(), String> {
 
 /// Ctrl+V (or Ctrl+Shift+V for terminals).
 pub fn send_paste(terminal: bool) -> Result<(), String> {
-    let (conn, screen) = x11rb::connect(None).map_err(|e| e.to_string())?;
-    let root = conn.setup().roots[screen].root;
-    let keymap = Keymap::load(&conn).ok_or("couldn't read the keymap")?;
-    let ctrl = keymap.find(XK_CONTROL_L).or_else(|| keymap.find(XK_CONTROL_R)).ok_or("no Control key")?.0;
-    let shift = keymap.find(XK_SHIFT_L).or_else(|| keymap.find(XK_SHIFT_R)).map(|k| k.0);
-    // Search all keymap levels for Latin 'v', falling back to physical KEY_V so non-Latin primary
-    // layouts (Russian, Greek, Arabic, Hebrew) still paste reliably.
-    let v = keymap.find(0x76).map(|k| k.0).or_else(|| keymap.find_any_level(0x76)).unwrap_or(PHYSICAL_V_KEYCODE);
-    let mut seq = Vec::with_capacity(6);
-    seq.push((2u8, ctrl));
-    if terminal && let Some(s) = shift {
-        seq.push((2, s));
-    }
-    seq.push((2, v));
-    seq.push((3, v));
-    if terminal && let Some(s) = shift {
-        seq.push((3, s));
-    }
-    seq.push((3, ctrl));
-    for (kind, code) in seq {
-        conn.xtest_fake_input(kind, code, x11rb::CURRENT_TIME, root, 0, 0, 0).map_err(|e| e.to_string())?;
-    }
-    conn.flush().map_err(|e| e.to_string())?;
-    Ok(())
+    with_client(|client| {
+        let conn = &client.conn;
+        let root = client.root;
+        let keymap = Keymap::load(conn).ok_or("couldn't read the keymap")?;
+        let ctrl = keymap.find(XK_CONTROL_L).or_else(|| keymap.find(XK_CONTROL_R)).ok_or("no Control key")?.0;
+        let shift = keymap.find(XK_SHIFT_L).or_else(|| keymap.find(XK_SHIFT_R)).map(|k| k.0);
+        // Search all keymap levels for Latin 'v', falling back to physical KEY_V so non-Latin primary
+        // layouts (Russian, Greek, Arabic, Hebrew) still paste reliably.
+        let v = keymap.find(0x76).map(|k| k.0).or_else(|| keymap.find_any_level(0x76)).unwrap_or(PHYSICAL_V_KEYCODE);
+        let mut seq = Vec::with_capacity(6);
+        seq.push((2u8, ctrl));
+        if terminal && let Some(s) = shift {
+            seq.push((2, s));
+        }
+        seq.push((2, v));
+        seq.push((3, v));
+        if terminal && let Some(s) = shift {
+            seq.push((3, s));
+        }
+        seq.push((3, ctrl));
+        for (kind, code) in seq {
+            conn.xtest_fake_input(kind, code, x11rb::CURRENT_TIME, root, 0, 0, 0).map_err(|e| e.to_string())?;
+        }
+        conn.flush().map_err(|e| e.to_string())?;
+        Ok(())
+    })
 }
 
-/// (WM_CLASS class, window title, pid) of the active window using pipelined X11 requests.
+/// (WM_CLASS class, window title, pid) of the active window using cached atoms & pipelined X11 queries.
 pub fn active_window() -> Option<(String, String, Option<u32>)> {
-    let (conn, screen) = x11rb::connect(None).ok()?;
-    let root = conn.setup().roots[screen].root;
-    // Pipeline all 4 intern_atom requests into a single X11 round-trip.
-    let c_active = conn.intern_atom(false, b"_NET_ACTIVE_WINDOW").ok()?;
-    let c_utf8 = conn.intern_atom(false, b"UTF8_STRING").ok()?;
-    let c_name = conn.intern_atom(false, b"_NET_WM_NAME").ok()?;
-    let c_pid = conn.intern_atom(false, b"_NET_WM_PID").ok()?;
-    let active_atom = c_active.reply().ok()?.atom;
-    let utf8_atom = c_utf8.reply().ok().map(|r| r.atom);
-    let name_atom = c_name.reply().ok().map(|r| r.atom);
-    let pid_atom = c_pid.reply().ok().map(|r| r.atom);
+    with_client(|client| {
+        let conn = &client.conn;
+        let reply = conn
+            .get_property(false, client.root, client.active_atom, AtomEnum::WINDOW, 0, 1)
+            .map_err(|e| e.to_string())?
+            .reply()
+            .map_err(|e| e.to_string())?;
+        let Some(win) = reply.value32().and_then(|mut v| v.next()) else {
+            return Ok(None);
+        };
+        if win == 0 {
+            return Ok(None);
+        }
+        // Pipeline the 3 window property queries into one round-trip.
+        let c_class = conn.get_property(false, win, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 256).map_err(|e| e.to_string())?;
+        let c_title = match (client.name_atom, client.utf8_atom) {
+            (Some(na), Some(ua)) => conn.get_property(false, win, na, ua, 0, 1024).ok(),
+            _ => None,
+        };
+        let c_win_pid = client.pid_atom.and_then(|pa| conn.get_property(false, win, pa, AtomEnum::CARDINAL, 0, 1).ok());
 
-    let reply = conn.get_property(false, root, active_atom, AtomEnum::WINDOW, 0, 1).ok()?.reply().ok()?;
-    let win: Window = reply.value32()?.next()?;
-    if win == 0 {
-        return None;
-    }
-    // Pipeline the 3 window property queries into one round-trip.
-    let c_class = conn.get_property(false, win, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 256).ok()?;
-    let c_title = match (name_atom, utf8_atom) {
-        (Some(na), Some(ua)) => conn.get_property(false, win, na, ua, 0, 1024).ok(),
-        _ => None,
-    };
-    let c_win_pid = pid_atom.and_then(|pa| conn.get_property(false, win, pa, AtomEnum::CARDINAL, 0, 1).ok());
-
-    let class = c_class.reply().ok()?;
-    let parts: Vec<String> = class.value.split(|&b| b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect();
-    let class_name = parts.get(1).or(parts.first()).cloned().unwrap_or_default();
-    let title = c_title
-        .and_then(|c| c.reply().ok())
-        .map(|r| String::from_utf8_lossy(&r.value).into_owned())
-        .unwrap_or_default();
-    let pid = c_win_pid
-        .and_then(|c| c.reply().ok())
-        .and_then(|r| r.value32().and_then(|mut v| v.next()));
-    Some((class_name, title, pid))
+        let class = c_class.reply().map_err(|e| e.to_string())?;
+        let parts: Vec<String> = class.value.split(|&b| b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect();
+        let class_name = parts.get(1).or(parts.first()).cloned().unwrap_or_default();
+        let title = c_title
+            .and_then(|c| c.reply().ok())
+            .map(|r| String::from_utf8_lossy(&r.value).into_owned())
+            .unwrap_or_default();
+        let pid = c_win_pid
+            .and_then(|c| c.reply().ok())
+            .and_then(|r| r.value32().and_then(|mut v| v.next()));
+        Ok(Some((class_name, title, pid)))
+    })
+    .ok()
+    .flatten()
 }

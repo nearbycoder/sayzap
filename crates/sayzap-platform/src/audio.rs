@@ -19,12 +19,17 @@ pub const CHUNK: usize = 320;
 const RING_CAP: usize = 65_536;
 const RING_MASK: usize = RING_CAP - 1;
 
+/// Aligns producer and consumer atomics onto separate 128-byte cache lines (covering both x86
+/// 64-byte and Apple Silicon 128-byte coherence granules) to prevent false sharing.
+#[repr(align(128))]
+struct CachePadded<T>(T);
+
 /// Wait-free single-producer / single-consumer `f32` ring buffer.
 /// The audio callback is the sole producer; the `mic` worker thread is the sole consumer.
 struct SpscRing {
     buf: Box<[UnsafeCell<f32>]>,
-    head: AtomicUsize, // read index (written by consumer)
-    tail: AtomicUsize, // write index (written by producer)
+    head: CachePadded<AtomicUsize>, // read index (written by consumer)
+    tail: CachePadded<AtomicUsize>, // write index (written by producer)
     dropped: AtomicU64,
 }
 
@@ -38,8 +43,8 @@ impl SpscRing {
         let buf: Vec<UnsafeCell<f32>> = (0..RING_CAP).map(|_| UnsafeCell::new(0.0)).collect();
         Self {
             buf: buf.into_boxed_slice(),
-            head: AtomicUsize::new(0),
-            tail: AtomicUsize::new(0),
+            head: CachePadded(AtomicUsize::new(0)),
+            tail: CachePadded(AtomicUsize::new(0)),
             dropped: AtomicU64::new(0),
         }
     }
@@ -47,8 +52,8 @@ impl SpscRing {
     /// Pushes interleaved samples downmixed to mono directly into the ring with zero allocations.
     #[inline]
     fn push_downmixed<T: Copy>(&self, data: &[T], channels: usize, conv: impl Fn(T) -> f32) {
-        let mut tail = self.tail.load(Ordering::Relaxed);
-        let head = self.head.load(Ordering::Acquire);
+        let mut tail = self.tail.0.load(Ordering::Relaxed);
+        let head = self.head.0.load(Ordering::Acquire);
         let free = RING_CAP.saturating_sub(tail.wrapping_sub(head));
         let frames = data.len() / channels;
         let to_write = frames.min(free);
@@ -76,13 +81,13 @@ impl SpscRing {
                 tail = tail.wrapping_add(1);
             }
         }
-        self.tail.store(tail, Ordering::Release);
+        self.tail.0.store(tail, Ordering::Release);
     }
 
     /// Drains all currently available samples into `dst`, returning how many were read.
     fn pop_into(&self, dst: &mut Vec<f32>) -> usize {
-        let mut head = self.head.load(Ordering::Relaxed);
-        let tail = self.tail.load(Ordering::Acquire);
+        let mut head = self.head.0.load(Ordering::Relaxed);
+        let tail = self.tail.0.load(Ordering::Acquire);
         let avail = tail.wrapping_sub(head);
         if avail == 0 {
             return 0;
@@ -94,7 +99,7 @@ impl SpscRing {
             dst.push(v);
             head = head.wrapping_add(1);
         }
-        self.head.store(head, Ordering::Release);
+        self.head.0.store(head, Ordering::Release);
         avail
     }
 }
@@ -155,7 +160,17 @@ fn find_device(name: Option<&str>) -> Option<cpal::Device> {
 impl Capture {
     /// Opens the microphone. `on_audio(samples, level)` gets 16 kHz mono chunks and a 0–1 level
     /// on a capture worker thread.
-    pub fn start(device: Option<&str>, mut on_audio: impl FnMut(&[f32], f32) + Send + 'static) -> Result<Capture, String> {
+    pub fn start(device: Option<&str>, on_audio: impl FnMut(&[f32], f32) + Send + 'static) -> Result<Capture, String> {
+        Self::start_with_error(device, on_audio, |_| {})
+    }
+
+    /// Opens the microphone and reports mid-session device/stream disconnects via `on_error`
+    /// instead of silently recording dead air.
+    pub fn start_with_error(
+        device: Option<&str>,
+        mut on_audio: impl FnMut(&[f32], f32) + Send + 'static,
+        mut on_error: impl FnMut(String) + Send + 'static,
+    ) -> Result<Capture, String> {
         let device_name = device.map(String::from);
         let (ready_tx, ready_rx) = mpsc::channel::<Result<(String, u32), String>>();
         let stop = Arc::new(AtomicBool::new(false));
@@ -181,9 +196,16 @@ impl Capture {
                 let config = supported.config();
                 let ring = Arc::new(SpscRing::new());
                 let stream_error = Arc::new(AtomicBool::new(false));
+                let err_msg = Arc::new(std::sync::Mutex::new(None::<String>));
                 let err_flag = Arc::clone(&stream_error);
-                let err_fn = move |_e| {
-                    err_flag.store(true, Ordering::Relaxed);
+                let err_slot = Arc::clone(&err_msg);
+                let err_fn = move |e: cpal::Error| {
+                    if let Ok(mut g) = err_slot.try_lock()
+                        && g.is_none()
+                    {
+                        *g = Some(e.to_string());
+                    }
+                    err_flag.store(true, Ordering::Release);
                 };
                 macro_rules! build {
                     ($t:ty, $conv:expr) => {{
@@ -256,8 +278,11 @@ impl Capture {
                     true
                 };
                 while !stop_thread.load(Ordering::Acquire) {
-                    if stream_error.swap(false, Ordering::Relaxed) {
-                        log::warn!("microphone stream reported a device error");
+                    if stream_error.swap(false, Ordering::Acquire) {
+                        let detail = err_msg.lock().ok().and_then(|mut g| g.take()).unwrap_or_else(|| "device disconnected".into());
+                        log::warn!("microphone stream stopped: {detail}");
+                        on_error(format!("The microphone disconnected ({detail})."));
+                        break;
                     }
                     let drops = ring.dropped.load(Ordering::Relaxed);
                     if drops > logged_drops {
@@ -303,23 +328,36 @@ fn permission_hint(err: &str) -> String {
     }
 }
 
-/// RMS of a chunk mapped from −60…0 dBFS to 0…1.
+/// RMS of a chunk mapped from −60…0 dBFS to 0…1 (4-way unrolled for SIMD FMA auto-vectorization).
 pub fn level_of(samples: &[f32]) -> f32 {
     if samples.is_empty() {
         return 0.0;
     }
-    let mean_sq = samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32;
+    let (mut s0, mut s1, mut s2, mut s3) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    let (chunks, rem) = samples.as_chunks::<4>();
+    for c in chunks {
+        s0 += c[0] * c[0];
+        s1 += c[1] * c[1];
+        s2 += c[2] * c[2];
+        s3 += c[3] * c[3];
+    }
+    let mut sum = (s0 + s1) + (s2 + s3);
+    for &x in rem {
+        sum += x * x;
+    }
+    let mean_sq = sum / samples.len() as f32;
     let db = 10.0 * mean_sq.max(1e-12).log10();
     ((db + 60.0) / 60.0).clamp(0.0, 1.0)
 }
 
 enum PolyphaseMode {
     Passthrough,
-    /// Exact rational phase bank: `up` phases (each `taps` pre-normalized `f32` weights), advancing
-    /// by `down / up` input samples per output with zero floating-point phase drift.
+    /// Exact rational phase bank: `up` phases (each `taps` pre-normalized `f32` weights, multiple of
+    /// 8), advancing by precomputed `step_int` + `step_rem / up` with zero integer divisions.
     Exact {
         up: usize,
-        down: usize,
+        step_int: usize,
+        step_rem: usize,
         taps: usize,
         phase: usize,
         int_pos: usize,
@@ -377,9 +415,10 @@ impl Resampler {
             return Self { buf: Vec::new(), mode: PolyphaseMode::Passthrough };
         }
         let ratio = from as f64 / to as f64;
-        // Scale tap count with decimation ratio above 3× so 96 kHz → 16 kHz keeps the same sharp
-        // anti-aliasing stopband as 48 kHz → 16 kHz.
-        let half_taps = (24.0 * (ratio / 3.0).max(1.0)).ceil().clamp(24.0, 96.0) as usize;
+        // Scale tap count with decimation ratio above 3× and round `half_taps` up to a multiple of
+        // 4 so `taps = half_taps * 2` is always a multiple of 8 for clean SIMD unrolling.
+        let raw_half = (24.0 * (ratio / 3.0).max(1.0)).ceil().clamp(24.0, 96.0) as usize;
+        let half_taps = ((raw_half + 3) & !3).min(96);
         let taps = half_taps * 2;
         let cutoff = (to as f64 / from as f64).min(1.0) * 0.92;
         let g = gcd(from, to);
@@ -397,7 +436,7 @@ impl Resampler {
                 let frac = p as f64 / up as f64;
                 build_phase(frac, cutoff, half_taps, &mut table);
             }
-            PolyphaseMode::Exact { up, down, taps, phase: 0, int_pos: 0, table }
+            PolyphaseMode::Exact { up, step_int: down / up, step_rem: down % up, taps, phase: 0, int_pos: 0, table }
         } else {
             const N_PHASES: usize = 256;
             let mut table = Vec::with_capacity((N_PHASES + 1) * taps);
@@ -418,25 +457,38 @@ impl Resampler {
             PolyphaseMode::Passthrough => {
                 out.extend_from_slice(input);
             }
-            PolyphaseMode::Exact { up, down, taps, phase, int_pos, table } => {
+            PolyphaseMode::Exact { up, step_int, step_rem, taps, phase, int_pos, table } => {
                 self.buf.extend_from_slice(input);
                 let buf_len = self.buf.len();
                 let mut pos = *int_pos;
                 let mut ph = *phase;
                 let up_val = *up;
-                let down_val = *down;
+                let s_int = *step_int;
+                let s_rem = *step_rem;
                 let t = *taps;
                 while pos + t <= buf_len {
                     let window = &self.buf[pos..pos + t];
                     let coeffs = &table[ph * t..(ph + 1) * t];
-                    let mut acc = 0.0f32;
-                    for (&s, &c) in window.iter().zip(coeffs.iter()) {
-                        acc += s * c;
+                    // 8 independent accumulators let LLVM emit 2×4-wide NEON/SSE FMA lanes.
+                    let (mut a0, mut a1, mut a2, mut a3) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+                    let (mut a4, mut a5, mut a6, mut a7) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+                    for (w, c) in window.as_chunks::<8>().0.iter().zip(coeffs.as_chunks::<8>().0) {
+                        a0 += w[0] * c[0];
+                        a1 += w[1] * c[1];
+                        a2 += w[2] * c[2];
+                        a3 += w[3] * c[3];
+                        a4 += w[4] * c[4];
+                        a5 += w[5] * c[5];
+                        a6 += w[6] * c[6];
+                        a7 += w[7] * c[7];
                     }
-                    out.push(acc);
-                    let next = ph + down_val;
-                    pos += next / up_val;
-                    ph = next % up_val;
+                    out.push(((a0 + a1) + (a2 + a3)) + ((a4 + a5) + (a6 + a7)));
+                    pos += s_int;
+                    ph += s_rem;
+                    if ph >= up_val {
+                        ph -= up_val;
+                        pos += 1;
+                    }
                 }
                 if pos > 0 {
                     let drop = pos.min(self.buf.len());
@@ -460,13 +512,20 @@ impl Resampler {
                     let window = &self.buf[center..center + t];
                     let c0 = &table[p0 * t..(p0 + 1) * t];
                     let c1 = &table[(p0 + 1) * t..(p0 + 2) * t];
-                    let mut a0 = 0.0f32;
-                    let mut a1 = 0.0f32;
-                    for i in 0..t {
-                        let s = window[i];
-                        a0 += s * c0[i];
-                        a1 += s * c1[i];
+                    let (mut x0, mut x1, mut x2, mut x3) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+                    let (mut y0, mut y1, mut y2, mut y3) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+                    for ((w, k0), k1) in window.as_chunks::<4>().0.iter().zip(c0.as_chunks::<4>().0).zip(c1.as_chunks::<4>().0) {
+                        x0 += w[0] * k0[0];
+                        x1 += w[1] * k0[1];
+                        x2 += w[2] * k0[2];
+                        x3 += w[3] * k0[3];
+                        y0 += w[0] * k1[0];
+                        y1 += w[1] * k1[1];
+                        y2 += w[2] * k1[2];
+                        y3 += w[3] * k1[3];
                     }
+                    let a0 = (x0 + x1) + (x2 + x3);
+                    let a1 = (y0 + y1) + (y2 + y3);
                     out.push(a0 + (a1 - a0) * alpha);
                     *pos += *step;
                 }

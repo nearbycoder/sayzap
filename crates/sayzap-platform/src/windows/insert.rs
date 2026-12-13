@@ -1,7 +1,7 @@
 //! Typing (SendInput with KEYEVENTF_UNICODE) and pasting with full clipboard restore on Windows.
 
-use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::sync::{Condvar, Mutex, Once, OnceLock};
+use std::time::{Duration, Instant};
 
 use sayzap_core::settings::InsertMethod;
 use sayzap_core::styles::AppInfo;
@@ -131,12 +131,47 @@ impl Drop for ClipboardGuard {
 type Snapshot = Vec<(u32, Vec<u8>)>;
 
 struct PendingRestore {
-    seq: u64,
     ours: u32,
     saved: Snapshot,
+    deadline: Option<Instant>,
 }
 
-static PENDING_RESTORE: Mutex<Option<PendingRestore>> = Mutex::new(None);
+struct RestoreWorker {
+    state: Mutex<Option<PendingRestore>>,
+    cv: Condvar,
+}
+
+static RESTORE: RestoreWorker = RestoreWorker { state: Mutex::new(None), cv: Condvar::new() };
+static RESTORE_THREAD: Once = Once::new();
+
+fn ensure_restore_thread() {
+    RESTORE_THREAD.call_once(|| {
+        let _ = std::thread::Builder::new().name("clip-restore".into()).spawn(|| {
+            let mut guard = RESTORE.state.lock().unwrap_or_else(|e| e.into_inner());
+            loop {
+                let Some(deadline) = guard.as_ref().and_then(|p| p.deadline) else {
+                    guard = RESTORE.cv.wait(guard).unwrap_or_else(|e| e.into_inner());
+                    continue;
+                };
+                let now = Instant::now();
+                if now < deadline {
+                    let (g, _) = RESTORE.cv.wait_timeout(guard, deadline - now).unwrap_or_else(|e| e.into_inner());
+                    guard = g;
+                    continue;
+                }
+                let entry = guard.take().unwrap();
+                // Release `RESTORE.state` BEFORE calling `OpenClipboard` to prevent any AB-BA
+                // lock-order inversion with `paste_text` holding the Win32 clipboard lock.
+                drop(guard);
+                // SAFETY: no preconditions.
+                if unsafe { GetClipboardSequenceNumber() } == entry.ours {
+                    restore_snapshot(&entry.saved);
+                }
+                guard = RESTORE.state.lock().unwrap_or_else(|e| e.into_inner());
+            }
+        });
+    });
+}
 
 fn transient_formats() -> &'static [u32; 3] {
     static FMTS: OnceLock<[u32; 3]> = OnceLock::new();
@@ -269,50 +304,55 @@ fn put_transient_open(_g: &ClipboardGuard, text: &str) -> Result<(), String> {
 }
 
 pub fn paste_text(text: &str, restore: bool) -> Result<(), InsertError> {
-    let seq = {
+    if restore {
+        ensure_restore_thread();
+    }
+    let should_schedule = {
         let guard = ClipboardGuard::open().map_err(InsertError::Failed)?;
         // SAFETY: no preconditions.
         let seq_before = unsafe { GetClipboardSequenceNumber() };
-        let mut pending = PENDING_RESTORE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut pending = RESTORE.state.lock().unwrap_or_else(|e| e.into_inner());
         let saved = if restore {
             match pending.take() {
-                Some(prev) if seq_before == prev.ours => Some((prev.seq.wrapping_add(1), prev.saved)),
-                Some(prev) => Some((prev.seq.wrapping_add(1), snapshot_open(&guard))),
-                None => Some((1, snapshot_open(&guard))),
+                Some(prev) if seq_before == prev.ours => Some(prev.saved),
+                _ => Some(snapshot_open(&guard)),
             }
         } else {
             *pending = None;
             None
         };
         put_transient_open(&guard, text).map_err(InsertError::Failed)?;
-        drop(guard);
+        // Query the sequence number BEFORE releasing the clipboard lock to eliminate any race window.
         // SAFETY: no preconditions.
         let ours = unsafe { GetClipboardSequenceNumber() };
-        if let Some((seq, saved)) = saved {
-            *pending = Some(PendingRestore { seq, ours, saved });
-            Some(seq)
+        drop(guard);
+        if let Some(saved) = saved {
+            *pending = Some(PendingRestore { ours, saved, deadline: None });
+            true
         } else {
-            None
+            false
         }
     };
     std::thread::sleep(Duration::from_millis(25));
-    send(&[key(VK_CONTROL, 0, 0), key(VK_V, 0, 0), key(VK_V, 0, KEYEVENTF_KEYUP), key(VK_CONTROL, 0, KEYEVENTF_KEYUP)])?;
-    if let Some(seq) = seq {
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(600));
-            let mut pending = PENDING_RESTORE.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(entry) = pending.as_ref() else { return };
-            if entry.seq != seq {
-                return;
+    let send_res = send(&[key(VK_CONTROL, 0, 0), key(VK_V, 0, 0), key(VK_V, 0, KEYEVENTF_KEYUP), key(VK_CONTROL, 0, KEYEVENTF_KEYUP)]);
+    if should_schedule {
+        let mut pending = RESTORE.state.lock().unwrap_or_else(|e| e.into_inner());
+        if send_res.is_ok() {
+            if let Some(entry) = pending.as_mut() {
+                entry.deadline = Some(Instant::now() + Duration::from_millis(600));
+                RESTORE.cv.notify_one();
             }
-            let entry = pending.take().unwrap();
+        } else if let Some(entry) = pending.take() {
+            // SendInput failed: restore immediately (releasing mutex first) so we neither leak the
+            // snapshot nor leave the user's clipboard overwritten.
+            drop(pending);
             // SAFETY: no preconditions.
             if unsafe { GetClipboardSequenceNumber() } == entry.ours {
                 restore_snapshot(&entry.saved);
             }
-        });
+        }
     }
-    Ok(())
+    send_res
 }
 
 pub fn set_clipboard_text(text: &str) -> Result<(), String> {

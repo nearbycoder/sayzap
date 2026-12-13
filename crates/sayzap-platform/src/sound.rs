@@ -97,6 +97,7 @@ fn play_blocking(cue: Cue, cached_rate: &mut u32, cache: &mut [Option<Arc<[f32]>
     let total = samples.len();
     let idx = Arc::new(AtomicUsize::new(0));
     let done = Arc::new(AtomicBool::new(false));
+    let failed = Arc::new(AtomicBool::new(false));
     let config = supported.config();
 
     macro_rules! build_out {
@@ -104,6 +105,7 @@ fn play_blocking(cue: Cue, cached_rate: &mut u32, cache: &mut [Option<Arc<[f32]>
             let samples = Arc::clone(&samples);
             let idx = Arc::clone(&idx);
             let done = Arc::clone(&done);
+            let failed = Arc::clone(&failed);
             dev.build_output_stream::<$t, _, _>(
                 config,
                 move |data: &mut [$t], _| {
@@ -121,7 +123,9 @@ fn play_blocking(cue: Cue, cached_rate: &mut u32, cache: &mut [Option<Arc<[f32]>
                         done.store(true, Ordering::Release);
                     }
                 },
-                |_e| {},
+                move |_e| {
+                    failed.store(true, Ordering::Release);
+                },
                 None,
             )
         }};
@@ -143,10 +147,12 @@ fn play_blocking(cue: Cue, cached_rate: &mut u32, cache: &mut [Option<Arc<[f32]>
     .map_err(|e| e.to_string())?;
     stream.play().map_err(|e| e.to_string())?;
     let deadline = Instant::now() + Duration::from_millis(600);
-    while !done.load(Ordering::Acquire) && Instant::now() < deadline {
+    while !done.load(Ordering::Acquire) && !failed.load(Ordering::Acquire) && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(5));
     }
-    std::thread::sleep(Duration::from_millis(35));
+    if done.load(Ordering::Acquire) && !failed.load(Ordering::Acquire) {
+        std::thread::sleep(Duration::from_millis(35));
+    }
     Ok(())
 }
 

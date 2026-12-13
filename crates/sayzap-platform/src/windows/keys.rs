@@ -76,12 +76,19 @@ fn key_is_down(vk: u32) -> bool {
     unsafe { (GetAsyncKeyState(vk as i32) as u16) & 0x8000 != 0 }
 }
 
-fn live_mods() -> Mods {
+/// Derives active modifier state from the hook's local `down` array with zero syscalls per keystroke.
+fn live_mods(down: &[bool; 256]) -> Mods {
     Mods {
-        ctrl: key_is_down(VK_LCONTROL) || key_is_down(VK_RCONTROL),
-        alt: key_is_down(VK_LMENU) || key_is_down(VK_RMENU),
-        shift: key_is_down(VK_LSHIFT) || key_is_down(VK_RSHIFT),
-        meta: key_is_down(VK_LWIN) || key_is_down(VK_RWIN),
+        ctrl: down[VK_LCONTROL as usize] || down[VK_RCONTROL as usize],
+        alt: down[VK_LMENU as usize] || down[VK_RMENU as usize],
+        shift: down[VK_LSHIFT as usize] || down[VK_RSHIFT as usize],
+        meta: down[VK_LWIN as usize] || down[VK_RWIN as usize],
+    }
+}
+
+fn seed_modifier_state(down: &mut [bool; 256]) {
+    for vk in [VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LSHIFT, VK_RSHIFT, VK_LWIN, VK_RWIN] {
+        down[vk as usize] = key_is_down(vk);
     }
 }
 
@@ -89,12 +96,15 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
     if code >= 0 {
         // SAFETY: for WH_KEYBOARD_LL, lparam points at a KBDLLHOOKSTRUCT.
         let kb = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
-        // Ignore only Sayzap's own synthetic input so third-party remappers (PowerToys, AHK) work.
+        // Ignore Sayzap's own synthetic input, plus Windows' synthetic AltGr VK_LCONTROL
+        // (scanCode 0x21D, bit 0x200 set) injected before VK_RMENU on European layouts so
+        // RightAlt/LeftCtrl hotkeys work cleanly without false cancellations or triggers.
         let ours = kb.dwExtraInfo == super::SAYZAP_EXTRA_INFO;
+        let synthetic_altgr_ctrl = kb.vkCode == VK_LCONTROL && (kb.scanCode & 0x200) != 0;
         let msg = wparam as u32;
         let is_down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
         let is_up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
-        if !ours && (is_down || is_up) {
+        if !ours && !synthetic_altgr_ctrl && (is_down || is_up) {
             let swallow = STATE.with(|cell| {
                 let Ok(mut guard) = cell.try_borrow_mut() else { return false };
                 let Some(st) = guard.as_mut() else { return false };
@@ -118,7 +128,7 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
                         false
                     }
                     Target::Chord { vk: target, mods } => {
-                        if kb.vkCode == target && is_down && live_mods() == mods {
+                        if kb.vkCode == target && is_down && live_mods(&st.down) == mods {
                             if !st.held {
                                 st.held = true;
                                 let _ = st.sink.try_send(KeyInput::Down(now_ms()));
@@ -156,8 +166,10 @@ pub fn watch(spec: &HotkeySpec, sink: Sender<KeyInput>) -> Result<WatchHandle, W
     let join = std::thread::Builder::new()
         .name("hotkey-hook".into())
         .spawn(move || {
+            let mut down = [false; 256];
+            seed_modifier_state(&mut down);
             STATE.with(|cell| {
-                *cell.borrow_mut() = Some(HookState { target, sink, held: false, down: [false; 256] });
+                *cell.borrow_mut() = Some(HookState { target, sink, held: false, down });
             });
             // SAFETY: standard LL hook + message loop on this thread; unhooked before it ends.
             unsafe {

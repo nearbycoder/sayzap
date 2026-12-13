@@ -118,7 +118,18 @@ enum Target {
     Chord { keycode: i64, mods: Mods },
 }
 
-const MOD_MASK: u64 = kCGEventFlagMaskControl | kCGEventFlagMaskAlternate | kCGEventFlagMaskShift | kCGEventFlagMaskCommand;
+const MOD_MASK: u64 = kCGEventFlagMaskControl
+    | kCGEventFlagMaskAlternate
+    | kCGEventFlagMaskShift
+    | kCGEventFlagMaskCommand
+    | NX_DEVICELCTLKEYMASK
+    | NX_DEVICERCTLKEYMASK
+    | NX_DEVICELALTKEYMASK
+    | NX_DEVICERALTKEYMASK
+    | NX_DEVICELSHIFTKEYMASK
+    | NX_DEVICERSHIFTKEYMASK
+    | NX_DEVICELCMDKEYMASK
+    | NX_DEVICERCMDKEYMASK;
 
 struct TapState {
     target: Target,
@@ -132,8 +143,18 @@ unsafe extern "C" fn callback(_proxy: CGEventTapProxy, kind: u32, event: CGEvent
     // SAFETY: `user_info` is the TapState boxed for the tap's lifetime; the tap runs on one thread.
     let st = unsafe { &mut *(user_info as *mut TapState) };
     if kind == kCGEventTapDisabledByTimeout || kind == kCGEventTapDisabledByUserInput {
-        // SAFETY: re-enabling our own live tap.
+        // SAFETY: re-enabling our own live tap and querying live HID modifier flags.
         unsafe { CGEventTapEnable(st.port, true) };
+        if st.held {
+            let still_down = match &st.target {
+                Target::Modifier { bit, .. } => unsafe { CGEventSourceFlagsState(kCGEventSourceStateHIDSystemState) & *bit != 0 },
+                Target::Chord { .. } => false,
+            };
+            if !still_down {
+                st.held = false;
+                let _ = st.sink.try_send(KeyInput::Up(now_ms()));
+            }
+        }
         return event;
     }
     // SAFETY: `event` is a live CGEvent for the duration of the callback.
@@ -156,10 +177,11 @@ unsafe extern "C" fn callback(_proxy: CGEventTapProxy, kind: u32, event: CGEvent
                         let _ = st.sink.try_send(if down { KeyInput::Down(t) } else { KeyInput::Up(t) });
                     }
                 } else if st.held {
-                    // Only treat another modifier *going down* (0 -> 1 transition on a non-target
-                    // modifier bit) as a combo; releasing a prior modifier or toggling CapsLock/Fn
-                    // shouldn't cancel the hold.
-                    let newly_pressed = (flags & !prev) & MOD_MASK;
+                    // Only treat another modifier *going down* (0 -> 1 transition on any non-target
+                    // generic or device-specific modifier bit) as a combo; this also catches
+                    // pressing the opposite-side key of the same modifier (e.g. LeftOption while
+                    // RightOption is held).
+                    let newly_pressed = (flags & !prev) & (MOD_MASK & !*bit);
                     if newly_pressed != 0 {
                         let _ = st.sink.try_send(KeyInput::Other(now_ms()));
                     }

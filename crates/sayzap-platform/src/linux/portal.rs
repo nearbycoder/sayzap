@@ -60,8 +60,11 @@ impl Portal {
             Ok(Ok((code, _))) => Err(format!("the portal refused ({code})")),
             Ok(Err(e)) => Err(e),
             Err(_) => {
-                // Close the pending portal request so no orphaned desktop dialog stays behind.
+                // Close the pending portal request so no orphaned desktop dialog stays behind,
+                // then close our D-Bus connection so the SignalIterator helper thread unblocks
+                // instead of leaking forever.
                 let _ = req.call_method("Close", &());
+                let _ = self.conn.clone().close();
                 Err("the portal didn't answer in time".into())
             }
         }
@@ -227,16 +230,45 @@ impl RemoteKeyboard {
     pub fn paste(&self, terminal: bool) -> Result<(), String> {
         const CTRL: u32 = 0xffe3;
         const SHIFT: u32 = 0xffe1;
+        struct PasteModGuard<'a> {
+            kb: &'a RemoteKeyboard,
+            ctrl: bool,
+            shift: bool,
+        }
+        impl Drop for PasteModGuard<'_> {
+            fn drop(&mut self) {
+                if self.shift {
+                    let _ = self.kb.keysym(SHIFT, false);
+                }
+                if self.ctrl {
+                    let _ = self.kb.keysym(CTRL, false);
+                }
+            }
+        }
+        let mut guard = PasteModGuard { kb: self, ctrl: false, shift: false };
         self.keysym(CTRL, true)?;
+        guard.ctrl = true;
         if terminal {
             self.keysym(SHIFT, true)?;
+            guard.shift = true;
         }
         self.keysym(0x76, true)?;
         self.keysym(0x76, false)?;
         if terminal {
+            guard.shift = false;
             self.keysym(SHIFT, false)?;
         }
+        guard.ctrl = false;
         self.keysym(CTRL, false)
+    }
+}
+
+impl Drop for RemoteKeyboard {
+    fn drop(&mut self) {
+        if let Ok(p) = Proxy::new(&self._portal.conn, DEST, self.session.clone(), "org.freedesktop.portal.Session") {
+            let _ = p.call_method("Close", &());
+        }
+        let _ = self._portal.conn.clone().close();
     }
 }
 

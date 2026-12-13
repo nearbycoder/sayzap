@@ -5,8 +5,8 @@
 //! Wayland: the RemoteDesktop portal types (the desktop asks once, then remembers); without it the
 //! text goes on the clipboard and the HUD tells the user to press Ctrl+V.
 
-use std::sync::Mutex;
-use std::time::Duration;
+use std::sync::{Condvar, Mutex, Once};
+use std::time::{Duration, Instant};
 
 use sayzap_core::settings::InsertMethod;
 use sayzap_core::styles::AppInfo;
@@ -18,12 +18,47 @@ static CLIPBOARD: Mutex<Option<arboard::Clipboard>> = Mutex::new(None);
 static REMOTE: Mutex<Option<RemoteKeyboard>> = Mutex::new(None);
 
 struct PendingRestore {
-    seq: u64,
     ours: String,
     previous: String,
+    deadline: Option<Instant>,
 }
 
-static PENDING_RESTORE: Mutex<Option<PendingRestore>> = Mutex::new(None);
+struct RestoreWorker {
+    state: Mutex<Option<PendingRestore>>,
+    cv: Condvar,
+}
+
+static RESTORE: RestoreWorker = RestoreWorker { state: Mutex::new(None), cv: Condvar::new() };
+static RESTORE_THREAD: Once = Once::new();
+
+fn ensure_restore_thread() {
+    RESTORE_THREAD.call_once(|| {
+        let _ = std::thread::Builder::new().name("clip-restore".into()).spawn(|| {
+            let mut guard = RESTORE.state.lock().unwrap_or_else(|e| e.into_inner());
+            loop {
+                let Some(deadline) = guard.as_ref().and_then(|p| p.deadline) else {
+                    guard = RESTORE.cv.wait(guard).unwrap_or_else(|e| e.into_inner());
+                    continue;
+                };
+                let now = Instant::now();
+                if now < deadline {
+                    let (g, _) = RESTORE.cv.wait_timeout(guard, deadline - now).unwrap_or_else(|e| e.into_inner());
+                    guard = g;
+                    continue;
+                }
+                let entry = guard.take().unwrap();
+                // Release the mutex BEFORE touching the clipboard IPC lock.
+                drop(guard);
+                let _ = with_clipboard(|c| {
+                    if c.get_text().ok().as_deref() == Some(entry.ours.as_str()) {
+                        let _ = c.set_text(entry.previous);
+                    }
+                });
+                guard = RESTORE.state.lock().unwrap_or_else(|e| e.into_inner());
+            }
+        });
+    });
+}
 
 const TERMINALS: &[&str] = &["terminal", "konsole", "xterm", "alacritty", "kitty", "tilix", "terminator", "wezterm", "foot", "ghostty", "urxvt", "st-256color", "yakuake", "guake"];
 
@@ -47,9 +82,11 @@ pub fn set_clipboard_text(text: &str) -> Result<(), String> {
     with_clipboard(|c| c.set_text(text.to_string()).map_err(|e| e.to_string()))?
 }
 
-fn stage_transient_paste(text: &str, restore: bool) -> Result<Option<u64>, InsertError> {
-    let mut pending = PENDING_RESTORE.lock().unwrap_or_else(|e| e.into_inner());
-    let next_seq = pending.as_ref().map_or(1, |p| p.seq.wrapping_add(1));
+fn stage_transient_paste(text: &str, restore: bool) -> Result<bool, InsertError> {
+    if restore {
+        ensure_restore_thread();
+    }
+    let mut pending = RESTORE.state.lock().unwrap_or_else(|e| e.into_inner());
     let previous = if restore {
         let current = with_clipboard(|c| c.get_text().ok()).ok().flatten();
         match (pending.take(), current) {
@@ -62,29 +99,27 @@ fn stage_transient_paste(text: &str, restore: bool) -> Result<Option<u64>, Inser
     };
     set_clipboard_text(text).map_err(InsertError::Failed)?;
     if let Some(previous) = previous {
-        *pending = Some(PendingRestore { seq: next_seq, ours: text.to_string(), previous });
-        Ok(Some(next_seq))
+        *pending = Some(PendingRestore { ours: text.to_string(), previous, deadline: None });
+        Ok(true)
     } else {
-        Ok(None)
+        Ok(false)
     }
 }
 
-fn schedule_restore(seq: Option<u64>) {
-    let Some(seq) = seq else { return };
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(700));
-        let mut pending = PENDING_RESTORE.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(entry) = pending.as_ref() else { return };
-        if entry.seq != seq {
-            return;
-        }
-        let entry = pending.take().unwrap();
-        let _ = with_clipboard(|c| {
-            if c.get_text().ok().as_deref() == Some(entry.ours.as_str()) {
-                let _ = c.set_text(entry.previous);
-            }
-        });
-    });
+fn schedule_restore(should_schedule: bool) {
+    if !should_schedule {
+        return;
+    }
+    let mut pending = RESTORE.state.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(entry) = pending.as_mut() {
+        entry.deadline = Some(Instant::now() + Duration::from_millis(700));
+        RESTORE.cv.notify_one();
+    }
+}
+
+fn clear_pending_restore() {
+    let mut pending = RESTORE.state.lock().unwrap_or_else(|e| e.into_inner());
+    *pending = None;
 }
 
 fn token_path() -> std::path::PathBuf {
@@ -119,14 +154,15 @@ pub fn insert(text: &str, method: &InsertMethod, restore: bool, app: Option<&App
                 if let Some(kb) = guard.as_ref() {
                     let paste = matches!(method, InsertMethod::Paste) || (matches!(method, InsertMethod::Auto) && (text.contains('\n') || text.chars().count() > 300));
                     if paste {
-                        if let Ok(seq) = stage_transient_paste(text, restore) {
+                        if let Ok(staged) = stage_transient_paste(text, restore) {
                             std::thread::sleep(Duration::from_millis(40));
                             if kb.paste(terminal).is_ok() {
-                                schedule_restore(seq);
+                                schedule_restore(staged);
                                 return Ok(Inserted::Pasted);
                             }
-                            // Portal session was revoked or broken; drop it so next call can renegotiate
-                            // and leave the text on the clipboard for manual Ctrl+V.
+                            // Portal session was revoked or broken; drop it so next call can renegotiate,
+                            // clear the staged restore, and leave the text on the clipboard for manual Ctrl+V.
+                            clear_pending_restore();
                             *guard = None;
                             return Ok(Inserted::Clipboard);
                         }
@@ -154,10 +190,13 @@ pub fn insert(text: &str, method: &InsertMethod, restore: bool, app: Option<&App
                 }
                 _ => {}
             }
-            let seq = stage_transient_paste(text, restore)?;
+            let staged = stage_transient_paste(text, restore)?;
             std::thread::sleep(Duration::from_millis(40));
-            super::x11::send_paste(terminal).map_err(InsertError::Failed)?;
-            schedule_restore(seq);
+            if let Err(e) = super::x11::send_paste(terminal) {
+                clear_pending_restore();
+                return Err(InsertError::Failed(e));
+            }
+            schedule_restore(staged);
             Ok(Inserted::Pasted)
         }
     }

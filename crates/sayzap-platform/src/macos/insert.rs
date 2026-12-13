@@ -1,7 +1,7 @@
 //! Typing and pasting into the focused app on macOS.
 
-use std::sync::Mutex;
-use std::time::Duration;
+use std::sync::{Condvar, Mutex, Once};
+use std::time::{Duration, Instant};
 
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::ProtocolObject;
@@ -108,12 +108,48 @@ const MAX_ITEM_TYPE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_SNAPSHOT_BYTES: usize = 48 * 1024 * 1024;
 
 struct PendingRestore {
-    seq: u64,
     ours: isize,
     saved: Snapshot,
+    deadline: Option<Instant>,
 }
 
-static PENDING_RESTORE: Mutex<Option<PendingRestore>> = Mutex::new(None);
+struct RestoreWorker {
+    state: Mutex<Option<PendingRestore>>,
+    cv: Condvar,
+}
+
+static RESTORE: RestoreWorker = RestoreWorker { state: Mutex::new(None), cv: Condvar::new() };
+static RESTORE_THREAD: Once = Once::new();
+
+fn ensure_restore_thread() {
+    RESTORE_THREAD.call_once(|| {
+        let _ = std::thread::Builder::new().name("clip-restore".into()).spawn(|| {
+            let mut guard = RESTORE.state.lock().unwrap_or_else(|e| e.into_inner());
+            loop {
+                let Some(deadline) = guard.as_ref().and_then(|p| p.deadline) else {
+                    guard = RESTORE.cv.wait(guard).unwrap_or_else(|e| e.into_inner());
+                    continue;
+                };
+                let now = Instant::now();
+                if now < deadline {
+                    let (g, _) = RESTORE.cv.wait_timeout(guard, deadline - now).unwrap_or_else(|e| e.into_inner());
+                    guard = g;
+                    continue;
+                }
+                let entry = guard.take().unwrap();
+                // Release the mutex BEFORE touching NSPasteboard IPC.
+                drop(guard);
+                autoreleasepool(|_| {
+                    let pb = NSPasteboard::generalPasteboard();
+                    if pb.changeCount() == entry.ours {
+                        restore_snapshot(&pb, &entry.saved);
+                    }
+                });
+                guard = RESTORE.state.lock().unwrap_or_else(|e| e.into_inner());
+            }
+        });
+    });
+}
 
 fn should_skip_pasteboard_type(ty: &str) -> bool {
     ty.starts_with("com.apple.pasteboard.promised-file") || ty.starts_with("org.nspasteboard.")
@@ -187,49 +223,41 @@ fn put_transient(pb: &NSPasteboard, text: &str) -> Result<isize, InsertError> {
 }
 
 pub fn paste_text(text: &str, restore: bool) -> Result<(), InsertError> {
-    let seq = autoreleasepool(|_| -> Result<Option<u64>, InsertError> {
+    if restore {
+        ensure_restore_thread();
+    }
+    let should_schedule = autoreleasepool(|_| -> Result<bool, InsertError> {
         let pb = NSPasteboard::generalPasteboard();
-        let mut pending = PENDING_RESTORE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut pending = RESTORE.state.lock().unwrap_or_else(|e| e.into_inner());
         let saved = if restore {
             // If a previous transient paste is still pending and the user hasn't copied anything
             // else since, keep the original user clipboard rather than snapshotting our own paste.
             match pending.take() {
-                Some(prev) if pb.changeCount() == prev.ours => Some((prev.seq.wrapping_add(1), prev.saved)),
-                Some(prev) => Some((prev.seq.wrapping_add(1), snapshot(&pb))),
-                None => Some((1, snapshot(&pb))),
+                Some(prev) if pb.changeCount() == prev.ours => Some(prev.saved),
+                _ => Some(snapshot(&pb)),
             }
         } else {
             *pending = None;
             None
         };
         let ours = put_transient(&pb, text)?;
-        if let Some((seq, saved)) = saved {
-            *pending = Some(PendingRestore { seq, ours, saved });
-            Ok(Some(seq))
+        if let Some(saved) = saved {
+            *pending = Some(PendingRestore { ours, saved, deadline: None });
+            Ok(true)
         } else {
-            Ok(None)
+            Ok(false)
         }
     })?;
     std::thread::sleep(Duration::from_millis(30));
     post_paste_shortcut();
-    if let Some(seq) = seq {
+    if should_schedule {
         // Give the target app time to read the pasteboard, then put the user's clipboard back —
         // unless another paste superseded us or something else changed the clipboard meanwhile.
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(600));
-            autoreleasepool(|_| {
-                let mut pending = PENDING_RESTORE.lock().unwrap_or_else(|e| e.into_inner());
-                let Some(entry) = pending.as_ref() else { return };
-                if entry.seq != seq {
-                    return;
-                }
-                let entry = pending.take().unwrap();
-                let pb = NSPasteboard::generalPasteboard();
-                if pb.changeCount() == entry.ours {
-                    restore_snapshot(&pb, &entry.saved);
-                }
-            });
-        });
+        let mut pending = RESTORE.state.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = pending.as_mut() {
+            entry.deadline = Some(Instant::now() + Duration::from_millis(600));
+            RESTORE.cv.notify_one();
+        }
     }
     Ok(())
 }
