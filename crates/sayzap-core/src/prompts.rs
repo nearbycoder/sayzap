@@ -142,29 +142,52 @@ fn wrap(text: &str) -> String {
     out
 }
 
-/// Generation budget: rewrites stay close to the input's length.
+/// Generation budget: rewrites stay close to the input's length (handles both spaced and CJK text).
 pub fn max_tokens(text: &str, style: Style) -> u32 {
-    let words = text.split_whitespace().count() as u32;
+    let units = crate::cleanup::word_count(text) as u32;
     let factor = match style {
         Style::Email | Style::Notes => 3,
         _ => 2,
     };
-    (words * factor + 48).min(1500)
+    (units * factor + 48).min(1500)
+}
+
+fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
+    let n = prefix.len();
+    if s.len() >= n && s.is_char_boundary(n) && s[..n].eq_ignore_ascii_case(prefix) {
+        Some(&s[n..])
+    } else {
+        None
+    }
 }
 
 /// Accepts the model's output, or returns `None` so the caller falls back to the tidied text.
 pub fn accept(input: &str, output: &str, style: Style) -> Option<String> {
     let mut out = output.trim();
-    // Peel wrappers the model sometimes adds anyway (zero allocations while slicing).
-    for prefix in ["<dictation>", "Edited text:", "Here is the edited text:", "Here's the edited text:", "Sure, here", "Sure! Here"] {
-        if let Some(rest) = out.strip_prefix(prefix) {
+    let input_trimmed = input.trim();
+    // Peel wrappers the model sometimes adds anyway (only when the user didn't speak those words).
+    if let Some(rest) = out.strip_prefix("<dictation>") {
+        out = rest.trim_start();
+    }
+    for prefix in ["Edited text:", "Here is the edited text:", "Here's the edited text:"] {
+        if strip_prefix_ci(input_trimmed, prefix).is_none()
+            && let Some(rest) = strip_prefix_ci(out, prefix)
+        {
             out = rest.trim_start_matches(|c: char| c == ':' || c.is_whitespace());
+        }
+    }
+    for chatter in ["Sure, here", "Sure! Here", "Here is the ", "Here's the "] {
+        if strip_prefix_ci(input_trimmed, chatter).is_none() && strip_prefix_ci(out, chatter).is_some() {
+            // Strip the entire conversational preamble through its ':' or newline delimiter; if
+            // the model emitted pure chatter with no delimiter, reject it outright.
+            let pos = out.find([':', '\n'])?;
+            out = out[pos + 1..].trim_start();
+            break;
         }
     }
     if let Some(rest) = out.strip_suffix("</dictation>") {
         out = rest.trim();
     }
-    let input_trimmed = input.trim();
     if !input_trimmed.starts_with(['"', '“']) {
         if let Some(inner) = out.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
             out = inner.trim();
@@ -193,25 +216,60 @@ pub fn accept(input: &str, output: &str, style: Style) -> Option<String> {
     Some(out.to_string())
 }
 
-/// Share of the output's words that also occur in the input (catches answers and inventions).
-fn overlap(input: &str, output: &str) -> f32 {
-    fn words(s: &str) -> impl Iterator<Item = &str> {
-        s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty())
+/// Yields word tokens for spaced scripts and individual characters for unspaced CJK/Thai scripts.
+fn for_each_token(s: &str, mut f: impl FnMut(&str)) {
+    let mut start: Option<usize> = None;
+    for (idx, c) in s.char_indices() {
+        if crate::cleanup::is_unspaced_script(c) {
+            if let Some(st) = start.take() {
+                f(&s[st..idx]);
+            }
+            f(&s[idx..idx + c.len_utf8()]);
+        } else if c.is_alphanumeric() {
+            if start.is_none() {
+                start = Some(idx);
+            }
+        } else if let Some(st) = start.take() {
+            f(&s[st..idx]);
+        }
     }
-    let inw: std::collections::HashSet<String> = words(input).map(|w| w.to_lowercase()).collect();
+    if let Some(st) = start {
+        f(&s[st..]);
+    }
+}
+
+/// Share of the output's tokens that also occur in the input (catches answers and inventions,
+/// including in unspaced CJK scripts).
+fn overlap(input: &str, output: &str) -> f32 {
+    let mut inw = std::collections::HashSet::<String>::new();
+    for_each_token(input, |w| {
+        inw.insert(w.to_lowercase());
+    });
     // Words a rewrite legitimately adds.
     const FREE: &[&str] = &["hi", "hello", "hey", "dear", "best", "thanks", "thank", "you", "regards", "cheers", "a", "an", "the", "and", "to", "is", "s", "t"];
     let mut total = 0usize;
     let mut hits = 0usize;
-    for w in words(output) {
+    let mut scratch = String::new();
+    for_each_token(output, |w| {
         total += 1;
-        if w.bytes().all(|b| b.is_ascii_digit())
-            || (w.is_ascii() && FREE.iter().any(|&f| w.eq_ignore_ascii_case(f)))
-            || inw.contains(&w.to_lowercase())
-        {
+        if w.bytes().all(|b| b.is_ascii_digit()) || (w.is_ascii() && FREE.iter().any(|&f| w.eq_ignore_ascii_case(f))) {
+            hits += 1;
+            return;
+        }
+        scratch.clear();
+        if w.is_ascii() {
+            for b in w.bytes() {
+                scratch.push(b.to_ascii_lowercase() as char);
+            }
+        } else {
+            for c in w.chars() {
+                scratch.extend(c.to_lowercase());
+            }
+        }
+        if inw.contains(scratch.as_str()) {
             hits += 1;
         }
-    }
+    });
     if total == 0 {
         return 0.0;
     }
@@ -241,6 +299,20 @@ mod tests {
         assert_eq!(accept(input, "So I think we should ship it on Tuesday.", Style::Clean).as_deref(), Some("So I think we should ship it on Tuesday."));
         assert_eq!(accept(input, "\"So I think we should ship it on Tuesday.\"", Style::Clean).as_deref(), Some("So I think we should ship it on Tuesday."));
         assert_eq!(accept(input, "Here is the edited text: So I think we should ship it on Tuesday.", Style::Clean).as_deref(), Some("So I think we should ship it on Tuesday."));
+        assert_eq!(accept(input, "Sure, here is the cleaned version: So I think we should ship it on Tuesday.", Style::Clean).as_deref(), Some("So I think we should ship it on Tuesday."));
+        // Never strip "Sure, here" when the speaker actually said it!
+        let spoken = "Sure, here is the link to the doc.";
+        assert_eq!(accept(spoken, spoken, Style::Clean).as_deref(), Some(spoken));
+    }
+
+    #[test]
+    fn cjk_dictations_get_proper_budget_and_overlap() {
+        let jp_in = "今日は会議の資料を確認してからチームに共有します";
+        let jp_out = "今日は会議の資料を確認してから、チームに共有します。";
+        assert!(max_tokens(jp_in, Style::Clean) > 80);
+        assert_eq!(accept(jp_in, jp_out, Style::Clean).as_deref(), Some(jp_out));
+        // Still rejects invented unrelated Japanese answers.
+        assert_eq!(accept(jp_in, "フランスの首都はパリでエッフェル塔が有名です。", Style::Clean), None);
     }
 
     #[test]

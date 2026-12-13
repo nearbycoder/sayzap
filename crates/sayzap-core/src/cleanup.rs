@@ -2,7 +2,6 @@
 //! model, and is the fallback whenever the model's output doesn't pass the sanity checks.
 
 use std::borrow::Cow;
-use std::cell::Cell;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -33,32 +32,31 @@ const FILLERS: &str = r"(?:[Uu]h+m*|[Uu]m+|[Ee]r+m+|[Ee]r+|[Aa]h+|[Ee]h+|[Hh]m+|
 
 static RE_PARA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)[,;:]?\s*\bnew paragraph\b[,.;:]?\s*").expect("valid regex"));
 static RE_LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)[,;:]?\s*\bnew line\b[,.;:]?\s*").expect("valid regex"));
-static RE_START: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"(?m)^\s*\b{FILLERS}\b[,.…]*\s*")).expect("valid regex"));
+static RE_START: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"(?m)^\s*(?:\b{FILLERS}\b[,.…]*\s*)+")).expect("valid regex"));
 // "Okay, so, groceries…" — a throat-clearing opener at the very start.
 static RE_OPENER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?i:okay|ok|alright|all right),?\s+(?i:so)\b,?\s+").expect("valid regex"));
-// "…yesterday. Um, could we" → "…yesterday. Could we"
-static RE_SENTENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r#"([.?!…]["”’']?\s+){FILLERS}\b[,.…]*\s+(\p{{Ll}})"#)).expect("valid regex"));
+// "…yesterday. Um, uh, could we" → "…yesterday. Could we"
+static RE_SENTENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r#"([.?!…]["”’']?\s+)(?:{FILLERS}\b[,.…]*\s+)+(\p{{Ll}})"#)).expect("valid regex"));
 static RE_END: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r",?\s*\b{FILLERS}\b\s*([.?!])")).expect("valid regex"));
+// Trailing filler after a comma at end-of-utterance: "hello, um" → "hello" (avoids dangling comma).
+static RE_END_COMMA: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r",\s*\b{FILLERS}\b[,.…]*\s*$")).expect("valid regex"));
 // A run of fillers, each set off by commas: ", um, " / ", like, you know, ".
 static RE_WRAPPED: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r",\s*(?:(?:\b{FILLERS}\b|\blike\b|\byou know\b)[.…]*\s*,\s*)+")).expect("valid regex"));
 // Bare hesitations: " uh " → " ", "so uh, we" → "so we"
 static RE_MID: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\s*\b{FILLERS}\b[,.…]*(\s|$)")).expect("valid regex"));
 // A removed filler can leave ", ," or ",." behind.
 static RE_DOUBLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r",\s*([,.?!])").expect("valid regex"));
+// Matches words, times (`4pm`, `3:30`), decimals (`3.5`), and percentages (`50%`) without swallowing
+// sentence-ending periods (e.g. `Monday. No wait, Tuesday.`).
 static RE_CORRECTION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"\b([\p{L}\p{N}][\p{L}\p{N}:']*)([,.;]?)\s+((?i:no,?\s+wait|wait,?\s+no|sorry|i\s+mean|or\s+rather|actually|no))([,.;]?)\s+([\p{L}\p{N}][\p{L}\p{N}:']*)\b",
+        r"\b((?:[\p{L}\p{N}][\p{L}\p{N}:']*(?:\.\d+)?\b|\d+(?:\.\d+)?%))([,.;]?)\s+((?i:no,?\s+wait|wait,?\s+no|sorry|i\s+mean|or\s+rather|actually|no))([,.;]?)\s+((?:[\p{L}\p{N}][\p{L}\p{N}:']*(?:\.\d+)?\b|\d+(?:\.\d+)?%))",
     )
     .expect("valid regex")
 });
-static RE_PUNCT_BEFORE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[ \t]+([,.;:!?])").expect("valid regex"));
-// "word,word" → "word, word" (but not numbers like 1,000 or 3.5, nor URLs/emails)
-static RE_PUNCT_AFTER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"([,;])([A-Za-z])").expect("valid regex"));
-static RE_PUNCT_MULTI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[ \t]{2,}").expect("valid regex"));
-static RE_PUNCT_LEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^[ \t]*[,;:][ \t]*").expect("valid regex"));
 
 pub fn tidy(input: &str, opts: &TidyOptions) -> String {
-    let mut t: Cow<'_, str> = Cow::Owned(normalize_spaces(input));
+    let mut t = normalize_spaces(input);
     let english = opts.language.is_none_or(|l| l.starts_with("en"));
 
     if opts.spoken_commands && english {
@@ -75,37 +73,72 @@ pub fn tidy(input: &str, opts: &TidyOptions) -> String {
         t = apply_replacement(t, r);
     }
     t = fix_punctuation_spacing(t);
-    let out = capitalize_start(&t);
-    let out = if opts.style == Style::Chat { chat_tail(&out) } else { Cow::Borrowed(out.as_str()) };
-    out.trim().to_string()
+    let out = capitalize_start(t);
+    let final_slice = if opts.style == Style::Chat { chat_tail(out.trim()) } else { out.trim() };
+    match out {
+        Cow::Owned(s) if final_slice.len() == s.len() => s,
+        _ => final_slice.to_owned(),
+    }
 }
 
 /// Strips `\r`, collapses runs of horizontal spaces/tabs/NBSP to a single ASCII space, and trims
-/// each line in a single pass with one allocation and zero regexes.
-fn normalize_spaces(t: &str) -> String {
+/// each line in a single pass with zero allocations when the input is already clean.
+fn normalize_spaces(t: &str) -> Cow<'_, str> {
+    let mut prev_space = false;
+    let mut at_line_start = true;
+    let mut needs_work = false;
+    for c in t.chars() {
+        if c == '\n' {
+            if prev_space {
+                needs_work = true;
+                break;
+            }
+            at_line_start = true;
+            prev_space = false;
+        } else if c == '\r' || c == '\t' || c == '\u{00A0}' {
+            needs_work = true;
+            break;
+        } else if c == ' ' {
+            if at_line_start || prev_space {
+                needs_work = true;
+                break;
+            }
+            prev_space = true;
+        } else {
+            at_line_start = false;
+            prev_space = false;
+        }
+    }
+    if prev_space {
+        needs_work = true;
+    }
+    if !needs_work {
+        return Cow::Borrowed(t);
+    }
+
     let mut out = String::with_capacity(t.len());
     for (line_idx, raw_line) in t.split('\n').enumerate() {
         if line_idx > 0 {
             out.push('\n');
         }
         let line = raw_line.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\r' | '\u{00A0}'));
-        let mut prev_space = false;
+        let mut prev_sp = false;
         for c in line.chars() {
             if c == '\r' {
                 continue;
             }
             if matches!(c, ' ' | '\t' | '\u{00A0}') {
-                if !prev_space {
+                if !prev_sp {
                     out.push(' ');
-                    prev_space = true;
+                    prev_sp = true;
                 }
             } else {
                 out.push(c);
-                prev_space = false;
+                prev_sp = false;
             }
         }
     }
-    out
+    Cow::Owned(out)
 }
 
 fn replace_cow<'a>(input: Cow<'a, str>, re: &Regex, rep: &str) -> Cow<'a, str> {
@@ -116,6 +149,10 @@ fn replace_cow<'a>(input: Cow<'a, str>, re: &Regex, rep: &str) -> Cow<'a, str> {
 }
 
 fn spoken_commands(t: Cow<'_, str>) -> Cow<'_, str> {
+    // Both commands contain "new "; skip both regex engines on the 99% of inputs without it.
+    if !crate::contains_ignore_case(&t, "new ") {
+        return t;
+    }
     // "…ready. New paragraph. Next…" → "…ready.\n\nNext…"
     let t = replace_cow(t, &RE_PARA, "\n\n");
     replace_cow(t, &RE_LINE, "\n")
@@ -149,6 +186,7 @@ fn remove_fillers(t: Cow<'_, str>) -> Cow<'_, str> {
     };
     let t = replace_cow(t, &RE_END, "$1");
     let t = if t.contains(',') {
+        let t = replace_cow(t, &RE_END_COMMA, "");
         match RE_WRAPPED.replace_all(&t, |c: &regex::Captures| {
             let m = c.get(0).unwrap();
             if keeps_comma(&t, m.start(), m.end()) { ", " } else { " " }
@@ -160,7 +198,11 @@ fn remove_fillers(t: Cow<'_, str>) -> Cow<'_, str> {
         t
     };
     let t = replace_cow(t, &RE_MID, "$1");
-    replace_cow(t, &RE_DOUBLE, "$1")
+    if t.contains(',') {
+        replace_cow(t, &RE_DOUBLE, "$1")
+    } else {
+        t
+    }
 }
 
 /// Whether the commas around a removed filler should leave one comma behind.
@@ -183,9 +225,11 @@ fn keeps_comma(t: &str, start: usize, end: usize) -> bool {
         return false;
     }
     // In a list ("oat milk, coffee, uh, limes") the comma separates items; elsewhere the commas
-    // were only there because of the filler.
-    let rest = RE_WRAPPED.replace_all(&t[sentence_start..sentence_end], " ");
-    rest.as_bytes().iter().filter(|&&b| b == b',').count() >= 2
+    // were only there because of the filler. Count non-filler commas without allocating.
+    let sentence = &t[sentence_start..sentence_end];
+    let total_commas = sentence.bytes().filter(|&b| b == b',').count();
+    let filler_commas: usize = RE_WRAPPED.find_iter(sentence).map(|m| m.as_str().bytes().filter(|&b| b == b',').count()).sum();
+    total_commas.saturating_sub(filler_commas) >= 2
 }
 
 /// Applies spoken self-corrections between two words of the same kind: "Tuesday, no wait,
@@ -193,31 +237,41 @@ fn keeps_comma(t: &str, start: usize, end: usize) -> bool {
 /// Anything less clear-cut is left for the language model.
 fn apply_corrections(mut t: Cow<'_, str>) -> Cow<'_, str> {
     for _ in 0..3 {
-        let changed = Cell::new(false);
-        let next = RE_CORRECTION.replace_all(&t, |c: &regex::Captures| {
+        let mut out: Option<String> = None;
+        let mut copied = 0usize;
+        for c in RE_CORRECTION.captures_iter(&t) {
             let (a, marker, b) = (&c[1], &c[3], &c[5]);
+            let whole = c.get(0).unwrap();
             let a_start = c.get(1).unwrap().start();
             let before = t[..a_start].trim_end();
             let sentence_start = before.is_empty() || before.ends_with(['.', '?', '!', '\n']);
             // A bare "no" only counts when it's set off by commas: "Tuesday, no, Wednesday".
             let bare_no = marker.eq_ignore_ascii_case("no") && (c[2].is_empty() || c[4].is_empty());
-            match (kind(a, sentence_start), kind(b, false)) {
-                (Some(x), Some(y)) if x == y && !bare_no => {
-                    changed.set(true);
-                    if a.chars().next().is_some_and(char::is_uppercase) {
-                        let mut ch = b.chars();
-                        ch.next().map(|f| f.to_uppercase().collect::<String>() + ch.as_str()).unwrap_or_default()
-                    } else {
-                        b.to_string()
+            if let (Some(x), Some(y)) = (kind(a, sentence_start), kind(b, false))
+                && x == y
+                && !bare_no
+            {
+                let buf = out.get_or_insert_with(|| String::with_capacity(t.len()));
+                buf.push_str(&t[copied..whole.start()]);
+                if a.chars().next().is_some_and(char::is_uppercase) {
+                    let mut ch = b.chars();
+                    if let Some(first) = ch.next() {
+                        buf.extend(first.to_uppercase());
+                        buf.push_str(ch.as_str());
                     }
+                } else {
+                    buf.push_str(b);
                 }
-                _ => c[0].to_string(),
+                copied = whole.end();
             }
-        });
-        if !changed.get() {
-            break;
         }
-        t = Cow::Owned(next.into_owned());
+        match out {
+            Some(mut buf) => {
+                buf.push_str(&t[copied..]);
+                t = Cow::Owned(buf);
+            }
+            None => break,
+        }
     }
     t
 }
@@ -351,8 +405,9 @@ fn apply_replacement<'a>(t: Cow<'a, str>, r: &Replacement) -> Cow<'a, str> {
     let need_lead = from.chars().next().is_some_and(char::is_alphanumeric);
     let need_tail = from.chars().last().is_some_and(char::is_alphanumeric);
 
-    // Zero-regex fast path for case-sensitive or pure-ASCII case-insensitive replacements.
-    if r.case_sensitive || (t.is_ascii() && from.is_ascii()) {
+    // Zero-regex fast path for case-sensitive or ASCII-needle replacements (UTF-8 guarantees ASCII
+    // bytes never occur inside multi-byte sequences, so arbitrary Unicode haystacks are safe).
+    if r.case_sensitive || from.is_ascii() {
         let hay = t.as_bytes();
         let needle = from.as_bytes();
         if needle.len() > hay.len() {
@@ -406,19 +461,132 @@ fn apply_replacement<'a>(t: Cow<'a, str>, r: &Replacement) -> Cow<'a, str> {
     }
 }
 
+/// Fused single-pass punctuation spacing fix (zero regexes, zero allocations when clean):
+/// - strips spaces/tabs before `[,.;:!?]`
+/// - inserts a space after `,` or `;` when followed by any Unicode letter (keeps `1,000` intact)
+/// - collapses runs of spaces/tabs to a single space
+/// - strips leading `,` `;` `:` at line starts
 fn fix_punctuation_spacing(t: Cow<'_, str>) -> Cow<'_, str> {
-    let t = replace_cow(t, &RE_PUNCT_BEFORE, "$1");
-    let t = replace_cow(t, &RE_PUNCT_AFTER, "$1 $2");
-    let t = replace_cow(t, &RE_PUNCT_MULTI, " ");
-    replace_cow(t, &RE_PUNCT_LEAD, "")
+    fn needs_fix(s: &str) -> bool {
+        let mut at_line_start = true;
+        let mut prev: Option<char> = None;
+        for c in s.chars() {
+            if c == '\n' {
+                at_line_start = true;
+                prev = Some(c);
+                continue;
+            }
+            if at_line_start {
+                if matches!(c, ',' | ';' | ':') {
+                    return true;
+                }
+                if !matches!(c, ' ' | '\t') {
+                    at_line_start = false;
+                }
+            }
+            if matches!(c, ',' | '.' | ';' | ':' | '!' | '?') && matches!(prev, Some(' ' | '\t')) {
+                return true;
+            }
+            if c.is_alphabetic() && matches!(prev, Some(',' | ';')) {
+                return true;
+            }
+            if matches!(c, ' ' | '\t') && matches!(prev, Some(' ' | '\t')) {
+                return true;
+            }
+            prev = Some(c);
+        }
+        false
+    }
+
+    if !needs_fix(&t) {
+        return t;
+    }
+
+    let mut out = String::with_capacity(t.len() + 8);
+    for (line_idx, raw_line) in t.split('\n').enumerate() {
+        if line_idx > 0 {
+            out.push('\n');
+        }
+        let mut line = raw_line;
+        // Strip leading `[ \t]*[,;:][ \t]*` (including repeated leading separators left by filler removal).
+        loop {
+            let trimmed = line.trim_start_matches([' ', '\t']);
+            if let Some(rest) = trimmed.strip_prefix([',', ';', ':']) {
+                line = rest.trim_start_matches([' ', '\t']);
+            } else {
+                break;
+            }
+        }
+        let mut prev_space = false;
+        let mut prev_comma_semi = false;
+        for c in line.chars() {
+            if matches!(c, ' ' | '\t') {
+                prev_space = true;
+                prev_comma_semi = false;
+            } else if matches!(c, ',' | '.' | ';' | ':' | '!' | '?') {
+                prev_space = false;
+                out.push(c);
+                prev_comma_semi = matches!(c, ',' | ';');
+            } else {
+                if prev_space || (prev_comma_semi && c.is_alphabetic()) {
+                    out.push(' ');
+                }
+                prev_space = false;
+                prev_comma_semi = false;
+                out.push(c);
+            }
+        }
+        if prev_space {
+            out.push(' ');
+        }
+    }
+    Cow::Owned(out)
 }
 
-fn capitalize_start(t: &str) -> String {
-    let t = t.trim();
-    let mut out = String::with_capacity(t.len());
+fn capitalize_start(t: Cow<'_, str>) -> Cow<'_, str> {
+    let needs_cap = {
+        let trimmed = t.trim();
+        let mut cap_next = true;
+        let mut prev_newline = true;
+        let mut found = false;
+        for c in trimmed.chars() {
+            if cap_next && c.is_alphabetic() {
+                if c.is_lowercase() {
+                    found = true;
+                    break;
+                }
+                cap_next = false;
+                prev_newline = false;
+                continue;
+            }
+            if c == '\n' {
+                cap_next = true;
+                prev_newline = true;
+            } else if !c.is_whitespace() && !prev_newline {
+                cap_next = false;
+            }
+            if !c.is_whitespace() {
+                prev_newline = false;
+            }
+        }
+        found
+    };
+    if !needs_cap {
+        return match t {
+            Cow::Borrowed(s) => Cow::Borrowed(s.trim()),
+            Cow::Owned(s) => {
+                let trimmed = s.trim();
+                if trimmed.len() == s.len() { Cow::Owned(s) } else { Cow::Owned(trimmed.to_owned()) }
+            }
+        };
+    }
+
+    let trimmed = t.trim();
+
+    let mut out = String::with_capacity(trimmed.len());
     let mut cap_next = true;
-    let mut prev_newline = false;
-    for c in t.chars() {
+    let mut prev_newline = true;
+    for c in trimmed.chars() {
         if cap_next && c.is_alphabetic() {
             out.extend(c.to_uppercase());
             cap_next = false;
@@ -436,17 +604,17 @@ fn capitalize_start(t: &str) -> String {
         }
         out.push(c);
     }
-    out
+    Cow::Owned(out)
 }
 
 /// Chat messages read more naturally without a full stop after a single sentence.
-fn chat_tail(t: &str) -> Cow<'_, str> {
+fn chat_tail(t: &str) -> &str {
     let trimmed = t.trim_end();
     let sentences = trimmed.matches(['.', '!', '?']).count();
     if sentences == 1 && trimmed.ends_with('.') && !trimmed.ends_with("..") {
-        return Cow::Borrowed(&trimmed[..trimmed.len() - 1]);
+        return &trimmed[..trimmed.len() - 1];
     }
-    Cow::Borrowed(trimmed)
+    trimmed
 }
 
 /// Joins inserted text to what's already in the field: a trailing space so the next dictation
@@ -459,9 +627,42 @@ pub fn with_trailing_space(text: &str, enabled: bool) -> String {
     }
 }
 
-/// Counts words the way a user would (for stats).
+/// True for scripts that do not delimit words with spaces (Han/Kanji, Hiragana, Katakana, Thai).
+pub(crate) fn is_unspaced_script(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x3040..=0x309F // Hiragana
+        | 0x30A0..=0x30FF // Katakana
+        | 0x3400..=0x4DBF // CJK Unified Ideographs Extension A
+        | 0x4E00..=0x9FFF // CJK Unified Ideographs
+        | 0xF900..=0xFAFF // CJK Compatibility Ideographs
+        | 0x0E00..=0x0E7F // Thai
+    )
+}
+
+/// Counts words the way a user would (for stats, AI threshold, and token budgets).
+/// Handles both space-delimited languages and unspaced CJK/Thai scripts.
 pub fn word_count(text: &str) -> usize {
-    text.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).count()
+    let mut count = 0usize;
+    let mut in_word = false;
+    for c in text.chars() {
+        if is_unspaced_script(c) {
+            if in_word {
+                count += 1;
+                in_word = false;
+            }
+            count += 1;
+        } else if c.is_alphanumeric() {
+            in_word = true;
+        } else if c.is_whitespace() && in_word {
+            count += 1;
+            in_word = false;
+        }
+    }
+    if in_word {
+        count += 1;
+    }
+    count
 }
 
 #[cfg(test)]
@@ -479,6 +680,7 @@ mod tests {
         assert_eq!(t("Well, um, I think so"), "Well, I think so");
         assert_eq!(t("uh hello there"), "Hello there");
         assert_eq!(t("It's fine, um."), "It's fine.");
+        assert_eq!(t("hello, um"), "Hello");
         assert_eq!(t("Hmm. Let me think about it"), "Let me think about it");
         assert_eq!(t("The umbrella is under the erm table"), "The umbrella is under the table");
         assert_eq!(t("Ahh, okay"), "Okay");
@@ -505,6 +707,7 @@ mod tests {
     #[test]
     fn sentence_start_fillers_keep_capitals() {
         assert_eq!(t("Thanks for the notes. Um, could we talk?"), "Thanks for the notes. Could we talk?");
+        assert_eq!(t("Thanks. Um, uh, could we talk?"), "Thanks. Could we talk?");
         assert_eq!(t("Okay so the plan is simple."), "The plan is simple.");
         assert_eq!(t("Okay, sounds good."), "Okay, sounds good.");
     }
@@ -514,6 +717,8 @@ mod tests {
         assert_eq!(t("We can ship it Tuesday, no wait, Wednesday."), "We can ship it Wednesday.");
         assert_eq!(t("We should ship the beta on Monday. No wait, Tuesday. Let me know."), "We should ship the beta on Tuesday. Let me know.");
         assert_eq!(t("Let's meet at 3, sorry, 4pm."), "Let's meet at 4pm.");
+        assert_eq!(t("It takes 3.5, no wait, 4.5 hours."), "It takes 4.5 hours.");
+        assert_eq!(t("Save 50%, sorry, 60% on memory."), "Save 60% on memory.");
         assert_eq!(t("Tell Maya, I mean, Priya about it."), "Tell Priya about it.");
         assert_eq!(t("Ten, I mean, eleven people are coming."), "Eleven people are coming.");
         assert_eq!(t("Tuesday, no, Wednesday works."), "Wednesday works.");
@@ -554,6 +759,7 @@ mod tests {
         ];
         let opts = TidyOptions { replacements: &reps, ..Default::default() };
         assert_eq!(tidy("I love Say Zap, send it to my email.", &opts), "I love Sayzap, send it to jane@example.com.");
+        assert_eq!(tidy("Say Zap — it’s fast!", &opts), "Sayzap — it’s fast!");
         assert_eq!(tidy("essays zapped", &opts), "Essays zapped");
         assert_eq!(tidy("cost $x today", &opts), "Cost $1 today");
     }
@@ -563,6 +769,9 @@ mod tests {
         assert_eq!(t("hello , world ."), "Hello, world.");
         assert_eq!(t("it costs 1,000 dollars or 3.5 euros"), "It costs 1,000 dollars or 3.5 euros");
         assert_eq!(t("one,two"), "One, two");
+        assert_eq!(t("bonjour,ça va"), "Bonjour, ça va");
+        assert_eq!(t("- first\n- second"), "- First\n- Second");
+        assert_eq!(t("¿hola?\n¿qué tal?"), "¿Hola?\n¿Qué tal?");
     }
 
     #[test]
@@ -583,10 +792,12 @@ mod tests {
     }
 
     #[test]
-    fn helpers() {
+    fn helpers_and_cjk_word_count() {
         assert_eq!(with_trailing_space("Hi.", true), "Hi. ");
         assert_eq!(with_trailing_space("Hi.\n", true), "Hi.\n");
         assert_eq!(with_trailing_space("", true), "");
         assert_eq!(word_count("Hello, world — it's 3 pm."), 5);
+        assert_eq!(word_count("今日はいい天気ですね"), 10);
+        assert_eq!(word_count("Sayzap を使って音声入力します"), 12);
     }
 }

@@ -5,7 +5,22 @@
 //! set of GPU kernels, one device context and one binary for both speech and the cleanup LLM.
 
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+fn emit_rerun_tree(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    paths.sort();
+    for path in paths {
+        if path.is_dir() {
+            emit_rerun_tree(&path);
+        } else {
+            println!("cargo:rerun-if-changed={}", path.display());
+        }
+    }
+}
 
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
@@ -14,8 +29,11 @@ fn main() {
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap();
     let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
 
-    println!("cargo:rerun-if-changed=vendor");
+    emit_rerun_tree(&whisper.join("include"));
+    emit_rerun_tree(&whisper.join("src"));
+    emit_rerun_tree(&ggml_include);
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-env-changed=LLAMA_STATIC_CRT");
 
     let mut build = cc::Build::new();
     build
@@ -25,6 +43,7 @@ fn main() {
         .include(whisper.join("src"))
         .include(&ggml_include)
         .define("WHISPER_VERSION", "\"1.9.6\"")
+        .define("NDEBUG", None)
         .file(whisper.join("src/whisper.cpp"))
         .file(whisper.join("src/aneforge/whisper-aneforge.cpp"))
         .warnings(false)

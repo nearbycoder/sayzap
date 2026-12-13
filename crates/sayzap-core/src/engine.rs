@@ -57,7 +57,7 @@ impl EngineClient {
     fn spawn_inner(exe: &Path, log_file: Option<&Path>, events: Receiver<Event>, mut on_event: impl FnMut(Event) -> bool + Send + 'static) -> io::Result<Self> {
         let stderr = match log_file {
             Some(p) => {
-                if let Some(dir) = p.parent() {
+                if let Some(dir) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
                     std::fs::create_dir_all(dir)?;
                 }
                 Stdio::from(std::fs::OpenOptions::new().create(true).append(true).open(p)?)
@@ -90,8 +90,15 @@ impl EngineClient {
                         Err(e) => log::warn!("engine sent an unreadable event: {e}"),
                     },
                     Ok(Some(Frame::Audio { .. })) => {}
-                    Ok(None) | Err(_) => {
+                    Ok(None) => {
                         if !reader_stopping.load(Ordering::Acquire) {
+                            let _ = on_event(Event::Error { id: None, message: "The speech engine stopped.".into(), fatal: true });
+                        }
+                        return;
+                    }
+                    Err(e) => {
+                        if !reader_stopping.load(Ordering::Acquire) {
+                            log::warn!("engine stdout frame error: {e}");
                             let _ = on_event(Event::Error { id: None, message: "The speech engine stopped.".into(), fatal: true });
                         }
                         return;

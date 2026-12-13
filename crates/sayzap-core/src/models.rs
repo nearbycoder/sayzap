@@ -6,6 +6,8 @@ use std::io::{BufWriter, Read, Write};
 use std::io::{Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 #[cfg(feature = "net")]
+use std::sync::LazyLock;
+#[cfg(feature = "net")]
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use sha2::{Digest, Sha256};
@@ -326,6 +328,51 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
 }
 
 #[cfg(feature = "net")]
+fn download_agent() -> &'static ureq::Agent {
+    static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
+        ureq::Agent::config_builder()
+            .user_agent(concat!("Sayzap/", env!("CARGO_PKG_VERSION"), " (model downloader)"))
+            .timeout_connect(Some(std::time::Duration::from_secs(20)))
+            .timeout_recv_response(Some(std::time::Duration::from_secs(30)))
+            .timeout_per_read(Some(std::time::Duration::from_secs(15)))
+            .build()
+            .into()
+    });
+    &AGENT
+}
+
+#[cfg(feature = "net")]
+fn content_range_matches(header: Option<&str>, expected_start: u64, expected_total: u64) -> bool {
+    let Some(raw) = header else {
+        return false;
+    };
+    let Some(rest) = raw.trim().strip_prefix("bytes ") else {
+        return false;
+    };
+    let Some((range, total_str)) = rest.split_once('/') else {
+        return false;
+    };
+    let Some((start_str, _end_str)) = range.split_once('-') else {
+        return false;
+    };
+    let Ok(start) = start_str.parse::<u64>() else {
+        return false;
+    };
+    if start != expected_start {
+        return false;
+    }
+    if total_str != "*" {
+        let Ok(total) = total_str.parse::<u64>() else {
+            return false;
+        };
+        if total != expected_total {
+            return false;
+        }
+    }
+    true
+}
+
+#[cfg(feature = "net")]
 /// Downloads `spec` into `dir`, resuming a previous partial download, verifying the SHA-256.
 /// `progress(done, total)` is called as bytes arrive. Blocking: run it on a worker thread.
 pub fn download(spec: &ModelSpec, dir: &Path, cancel: &AtomicBool, mut progress: impl FnMut(u64, u64)) -> Result<PathBuf, DownloadError> {
@@ -334,8 +381,18 @@ pub fn download(spec: &ModelSpec, dir: &Path, cancel: &AtomicBool, mut progress:
     let part = dir.join(format!("{}.part", spec.file));
     let mut hasher = Sha256::new();
     let mut have = 0u64;
-    if let Ok(meta) = std::fs::metadata(&part) {
-        if meta.len() <= spec.size {
+    let part_len = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    // Check free disk space BEFORE synchronously hashing a multi-GB `.part` file.
+    if let Some(free) = free_space_mb(dir) {
+        let valid_existing = if part_len <= spec.size { part_len } else { 0 };
+        let remaining = spec.size.saturating_sub(valid_existing);
+        let need = remaining / (1024 * 1024) + 64;
+        if free < need {
+            return Err(DownloadError::Disk { need_mb: need, free_mb: free });
+        }
+    }
+    if part_len > 0 {
+        if part_len <= spec.size {
             // Re-hash what we already have so the final checksum covers the whole file.
             let mut f = std::fs::File::open(&part)?;
             let mut buf = vec![0u8; 1 << 20];
@@ -354,32 +411,45 @@ pub fn download(spec: &ModelSpec, dir: &Path, cancel: &AtomicBool, mut progress:
             std::fs::remove_file(&part)?;
         }
     }
-    if let Some(free) = free_space_mb(dir) {
-        let remaining = spec.size.saturating_sub(have);
-        let need = remaining / (1024 * 1024) + 64;
-        if free < need {
-            return Err(DownloadError::Disk { need_mb: need, free_mb: free });
-        }
-    }
     progress(have, spec.size);
 
     if have < spec.size {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .user_agent(concat!("Sayzap/", env!("CARGO_PKG_VERSION"), " (model downloader)"))
-            .timeout_connect(Some(std::time::Duration::from_secs(20)))
-            .timeout_recv_response(Some(std::time::Duration::from_secs(30)))
-            .timeout_per_read(Some(std::time::Duration::from_secs(15)))
-            .build()
-            .into();
-        let mut req = agent.get(spec.url);
-        if have > 0 {
-            req = req.header("Range", &format!("bytes={have}-"));
+        let agent = download_agent();
+        let mut retried_416 = false;
+        let resp = loop {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(DownloadError::Cancelled);
+            }
+            let mut req = agent.get(spec.url);
+            if have > 0 {
+                req = req.header("Range", &format!("bytes={have}-"));
+            }
+            match req.call() {
+                Ok(r) => break r,
+                Err(ureq::Error::StatusCode(416)) if have > 0 && !retried_416 => {
+                    // Stale/out-of-range `.part`: clear it once and retry cleanly from byte 0.
+                    let _ = std::fs::remove_file(&part);
+                    hasher = Sha256::new();
+                    have = 0;
+                    retried_416 = true;
+                    progress(0, spec.size);
+                }
+                Err(ureq::Error::StatusCode(code)) => return Err(DownloadError::Http(code)),
+                Err(other) => return Err(DownloadError::Network(other.to_string())),
+            }
+        };
+        if cancel.load(Ordering::Relaxed) {
+            return Err(DownloadError::Cancelled);
         }
-        let resp = req.call().map_err(|e| match e {
-            ureq::Error::StatusCode(code) => DownloadError::Http(code),
-            other => DownloadError::Network(other.to_string()),
-        })?;
         let status = resp.status().as_u16();
+        let content_range = resp.headers().get("content-range").and_then(|v| v.to_str().ok()).map(str::to_owned);
+        if status == 206 && !content_range_matches(content_range.as_deref(), have, spec.size) {
+            let _ = std::fs::remove_file(&part);
+            return Err(DownloadError::Network(format!(
+                "unexpected Content-Range ({}) while resuming at byte {have}",
+                content_range.as_deref().unwrap_or("missing")
+            )));
+        }
         let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&part)?;
         if status == 200 && have > 0 {
             // The server ignored the range: start over.
@@ -399,13 +469,21 @@ pub fn download(spec: &ModelSpec, dir: &Path, cancel: &AtomicBool, mut progress:
                 let _ = writer.flush();
                 return Err(DownloadError::Cancelled);
             }
-            let n = body.read(&mut buf).map_err(|e| DownloadError::Network(e.to_string()))?;
+            let n = body.read(&mut buf).map_err(|e| {
+                let _ = writer.flush();
+                DownloadError::Network(e.to_string())
+            })?;
             if n == 0 {
                 break;
             }
+            have = have.saturating_add(n as u64);
+            if have > spec.size {
+                drop(writer);
+                let _ = std::fs::remove_file(&part);
+                return Err(DownloadError::Checksum);
+            }
             writer.write_all(&buf[..n])?;
             hasher.update(&buf[..n]);
-            have += n as u64;
             since_report += n;
             if since_report >= 1 << 20 {
                 since_report = 0;
@@ -414,6 +492,10 @@ pub fn download(spec: &ModelSpec, dir: &Path, cancel: &AtomicBool, mut progress:
         }
         let file = writer.into_inner().map_err(std::io::IntoInnerError::into_error)?;
         file.sync_all()?;
+        if have < spec.size {
+            // Preserve the valid `.part` prefix so the user can resume instead of losing GBs of progress.
+            return Err(DownloadError::Network(format!("connection ended early at {have} of {} bytes", spec.size)));
+        }
     }
     progress(have, spec.size);
     let digest = hex::encode(hasher.finalize());
@@ -432,6 +514,9 @@ pub fn free_space_mb(dir: &Path) -> Option<u64> {
     {
         // `-Pk` forces single-line POSIX 1024-byte blocks so long device names never wrap lines.
         let out = std::process::Command::new("df").args(["-Pk"]).arg(dir).output().ok()?;
+        if !out.status.success() {
+            return None;
+        }
         let text = String::from_utf8_lossy(&out.stdout);
         let line = text.lines().nth(1)?;
         // Parse from the right (`... <blocks> <used> <avail> <cap%> <mount>`) so filesystem names

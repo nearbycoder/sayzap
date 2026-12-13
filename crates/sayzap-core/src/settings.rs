@@ -153,7 +153,11 @@ impl Settings {
                     Settings::default()
                 }
             },
-            Err(_) => Settings::default(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::default(),
+            Err(e) => {
+                log::warn!("couldn't read settings at {} ({e}); using defaults", path.display());
+                Settings::default()
+            }
         }
     }
 

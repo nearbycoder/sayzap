@@ -1,6 +1,7 @@
 //! Speech-to-text worker: owns the whisper model, collects session audio, emits streaming
 //! partials while the user talks, and runs the final decode the moment they let go.
 
+use std::borrow::Cow;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -9,7 +10,7 @@ use crossbeam_channel::{Receiver, RecvTimeoutError};
 use sayzap_proto::{Accuracy, Event, ModelKind, Request};
 use sayzap_whisper_sys::{self as whisper, AbortFlag, Context, LoadOptions, Params, RunError, State, Vad};
 
-use crate::{Out, threads};
+use crate::{AbortControl, Out, threads};
 
 const SR: usize = whisper::SAMPLE_RATE;
 /// First partial once this much audio has arrived.
@@ -20,6 +21,12 @@ const PARTIAL_STEP: usize = SR * 45 / 100;
 const PARTIAL_WINDOW: usize = SR * 26;
 /// Sessions longer than this are cut (10 minutes) so a stuck key can't eat all memory.
 const MAX_SESSION: usize = SR * 600;
+/// Reusable audio buffer cap kept warm between sessions (~3.8 MB).
+const RETAIN_AUDIO_CAP: usize = SR * 60;
+/// Internal VAD silence pauses longer than this are compacted down to a brief silence bridge so
+/// whisper doesn't waste extra 30 s encoder windows or hallucinate inside long pauses.
+const MAX_INTERNAL_SILENCE: usize = SR * 3 / 2;
+const SILENCE_BRIDGE: usize = SR * 3 / 10;
 
 pub enum Msg {
     Request(Request),
@@ -32,7 +39,8 @@ struct Session {
     id: u64,
     samples: Vec<f32>,
     language: Option<String>,
-    detected: Option<(String, f32)>,
+    detected: Option<String>,
+    lang_detect_attempts: u8,
     prompt: Option<String>,
     partials: bool,
     accuracy: Accuracy,
@@ -50,13 +58,41 @@ fn verbose() -> bool {
 struct Loaded {
     state: State,
     gpu: bool,
+    multilingual: bool,
+    /// Pre-tokenized prompt cache so whisper.cpp never recompiles its internal regex per decode.
+    cached_prompt: Option<(String, Vec<i32>)>,
 }
 
-pub fn worker(rx: Receiver<Msg>, out: Out, abort: AbortFlag) {
+impl Loaded {
+    fn prompt_tokens(&mut self, prompt: Option<&str>) -> Option<Vec<i32>> {
+        let prompt = prompt.filter(|p| !p.is_empty())?;
+        if let Some((cached, toks)) = &self.cached_prompt
+            && cached == prompt
+        {
+            return (!toks.is_empty()).then(|| toks.clone());
+        }
+        let toks = self.state.tokenize(prompt);
+        let ret = (!toks.is_empty()).then(|| toks.clone());
+        self.cached_prompt = Some((prompt.to_owned(), toks));
+        ret
+    }
+}
+
+fn recycle_audio_buf(mut buf: Vec<f32>, pool: &mut Vec<f32>) {
+    buf.clear();
+    if buf.capacity() > RETAIN_AUDIO_CAP {
+        buf.shrink_to(RETAIN_AUDIO_CAP);
+    }
+    if buf.capacity() > pool.capacity() {
+        *pool = buf;
+    }
+}
+
+pub fn worker(rx: Receiver<Msg>, out: Out, abort: AbortControl) {
     let mut model: Option<Loaded> = None;
     let mut vad: Option<Vad> = None;
-    let mut vad_path: Option<String> = None;
     let mut session: Option<Session> = None;
+    let mut audio_pool: Vec<f32> = Vec::with_capacity(SR * 30);
 
     let mut pending: std::collections::VecDeque<Msg> = std::collections::VecDeque::new();
     loop {
@@ -110,9 +146,11 @@ pub fn worker(rx: Receiver<Msg>, out: Out, abort: AbortFlag) {
                     }
                 }
                 Msg::End { id } => {
-                    abort.clear();
                     match session.take() {
-                        Some(s) if s.id == id => finish(&out, &mut model, &mut vad, vad_path.as_deref(), s, &abort),
+                        Some(mut s) if s.id == id => {
+                            finish(&out, &mut model, &mut vad, &s, &abort);
+                            recycle_audio_buf(std::mem::take(&mut s.samples), &mut audio_pool);
+                        }
                         other => {
                             session = other;
                             out.send(&Event::Error { id: Some(id), message: "no such dictation session".into(), fatal: false });
@@ -121,9 +159,10 @@ pub fn worker(rx: Receiver<Msg>, out: Out, abort: AbortFlag) {
                     continue;
                 }
                 Msg::Cancel { id } => {
-                    abort.clear();
-                    if session.as_ref().is_some_and(|s| s.id == id) {
-                        session = None;
+                    if session.as_ref().is_some_and(|s| s.id == id)
+                        && let Some(s) = session.take()
+                    {
+                        recycle_audio_buf(s.samples, &mut audio_pool);
                     }
                     continue;
                 }
@@ -141,11 +180,12 @@ pub fn worker(rx: Receiver<Msg>, out: Out, abort: AbortFlag) {
                         }
                         match loaded.and_then(|ctx| {
                             let ctx = Arc::new(ctx);
-                            let info = format!("{} ({})", ctx.model_type(), if ctx.is_multilingual() { "multilingual" } else { "English-only" });
-                            ctx.new_state().map(|state| (state, info))
+                            let multilingual = ctx.is_multilingual();
+                            let info = format!("{} ({})", ctx.model_type(), if multilingual { "multilingual" } else { "English-only" });
+                            ctx.new_state().map(|state| (state, info, multilingual))
                         }) {
-                            Ok((state, info)) => {
-                                model = Some(Loaded { state, gpu: opts.use_gpu });
+                            Ok((state, info, multilingual)) => {
+                                model = Some(Loaded { state, gpu: opts.use_gpu, multilingual, cached_prompt: None });
                                 out.send(&Event::Loaded { model: ModelKind::Stt, ms: t0.elapsed().as_millis() as u64, info, gpu: opts.use_gpu });
                             }
                             Err(e) => out.send(&Event::Error { id: None, message: e, fatal: false }),
@@ -156,7 +196,6 @@ pub fn worker(rx: Receiver<Msg>, out: Out, abort: AbortFlag) {
                         match Vad::load(Path::new(&path), 2) {
                             Ok(v) => {
                                 vad = Some(v);
-                                vad_path = Some(path);
                                 out.send(&Event::Loaded { model: ModelKind::Vad, ms: t0.elapsed().as_millis() as u64, info: "silero".into(), gpu: false });
                             }
                             Err(e) => out.send(&Event::Error { id: None, message: e, fatal: false }),
@@ -168,16 +207,23 @@ pub fn worker(rx: Receiver<Msg>, out: Out, abort: AbortFlag) {
                     }
                     Request::Unload { model: ModelKind::Vad } => {
                         vad = None;
-                        vad_path = None;
                         out.send(&Event::Unloaded { model: ModelKind::Vad });
                     }
                     Request::SessionStart { id, language, prompt, partials, accuracy } => {
-                        abort.clear();
+                        if let Some(prev) = session.take() {
+                            recycle_audio_buf(prev.samples, &mut audio_pool);
+                        }
+                        let mut samples = std::mem::take(&mut audio_pool);
+                        samples.clear();
+                        if samples.capacity() < SR * 30 {
+                            samples.reserve(SR * 30);
+                        }
                         session = Some(Session {
                             id,
-                            samples: Vec::with_capacity(SR * 30),
+                            samples,
                             language: language.filter(|l| !l.is_empty() && l != "auto"),
                             detected: None,
+                            lang_detect_attempts: 0,
                             prompt,
                             partials,
                             accuracy,
@@ -194,6 +240,7 @@ pub fn worker(rx: Receiver<Msg>, out: Out, abort: AbortFlag) {
                                 samples,
                                 language: language.filter(|l| !l.is_empty() && l != "auto"),
                                 detected: None,
+                                lang_detect_attempts: 0,
                                 prompt: None,
                                 partials: false,
                                 accuracy,
@@ -202,7 +249,7 @@ pub fn worker(rx: Receiver<Msg>, out: Out, abort: AbortFlag) {
                                 has_voiced: false,
                                 voiced_checked_to: 0,
                             };
-                            finish(&out, &mut model, &mut vad, vad_path.as_deref(), s, &abort);
+                            finish(&out, &mut model, &mut vad, &s, &abort);
                         }
                         Err(e) => out.send(&Event::Error { id: Some(id), message: e, fatal: false }),
                     },
@@ -243,28 +290,45 @@ pub fn worker(rx: Receiver<Msg>, out: Out, abort: AbortFlag) {
                     continue;
                 }
             }
-            // Auto-detect the language once, early, and keep it for the rest of the session.
-            if s.language.is_none()
-                && s.detected.as_ref().is_none_or(|(_, p)| *p < 0.5 && s.samples.len() > SR * 3)
-                && let Some(found) = m.state.detect_language(&s.samples, threads())
-            {
-                s.detected = Some(found);
-            }
             let window = &s.samples[s.samples.len().saturating_sub(PARTIAL_WINDOW)..];
-            let lang = s.language.clone().or_else(|| s.detected.as_ref().map(|(l, _)| l.clone()));
+            // Let whisper auto-detect language inside the single abortable `full()` pass on the
+            // first partial (and at most one re-check once 3 s of speech has arrived) instead of
+            // running a separate unabortable double-encoder `detect_language()` pass.
+            let run_detect = s.language.is_none()
+                && m.multilingual
+                && (s.lang_detect_attempts == 0 || (s.lang_detect_attempts == 1 && s.samples.len() >= SR * 3));
+            let lang = if !m.multilingual {
+                Some("en".into())
+            } else if run_detect {
+                None
+            } else {
+                s.language.clone().or_else(|| s.detected.clone())
+            };
+            let prompt_tokens = m.prompt_tokens(s.prompt.as_deref());
             let params = Params {
                 language: lang,
                 threads: threads(),
-                initial_prompt: s.prompt.clone(),
+                prompt_tokens,
                 single_segment: true,
                 temperature_fallback: false,
                 audio_ctx: partial_audio_ctx(window.len(), m.gpu),
                 max_tokens: 160,
                 ..Params::default()
             };
+            if !abort.begin_partial(s.id) {
+                return;
+            }
             let t0 = Instant::now();
-            match m.state.full(&params, window, &abort) {
+            let res = m.state.full(&params, window, abort.flag());
+            abort.end_decode();
+            match res {
                 Ok(()) => {
+                    if run_detect {
+                        s.lang_detect_attempts = s.lang_detect_attempts.saturating_add(1);
+                        if let Some(found) = m.state.language() {
+                            s.detected = Some(found);
+                        }
+                    }
                     let text = join_segments(&m.state.segments());
                     let text = filter_hallucination(&text, window);
                     if !text.is_empty() && text != s.last_partial_text {
@@ -293,25 +357,62 @@ fn partial_audio_ctx(samples: usize, gpu: bool) -> i32 {
     (((ctx + 63) / 64) * 64).clamp(256, 1500)
 }
 
-fn finish(out: &Out, model: &mut Option<Loaded>, vad: &mut Option<Vad>, vad_path: Option<&str>, s: Session, abort: &AbortFlag) {
+/// Converts VAD `(start_ms, end_ms)` segments into padded speech spans and compacts long internal
+/// silences (`> 1.5 s`) down to a short 300 ms silence bridge. Returns a zero-copy borrow whenever
+/// no internal compaction is needed.
+fn compact_vad_segments<'a>(samples: &'a [f32], segs: &[(i64, i64)]) -> Option<Cow<'a, [f32]>> {
+    if segs.is_empty() || samples.is_empty() {
+        return None;
+    }
+    let pad = SR / 4;
+    let mut merged: Vec<(usize, usize)> = Vec::with_capacity(segs.len());
+    for &(t0, t1) in segs {
+        let start = (t0.max(0) as usize * SR / 1000).saturating_sub(pad).min(samples.len());
+        let end = ((t1.max(0) as usize * SR / 1000) + pad).min(samples.len());
+        if end <= start {
+            continue;
+        }
+        if let Some(last) = merged.last_mut()
+            && start <= last.1 + MAX_INTERNAL_SILENCE
+        {
+            last.1 = last.1.max(end);
+            continue;
+        }
+        merged.push((start, end));
+    }
+    if merged.is_empty() {
+        return None;
+    }
+    if merged.len() == 1 {
+        let (start, end) = merged[0];
+        return Some(Cow::Borrowed(&samples[start..end]));
+    }
+    let total: usize = merged.iter().map(|(a, b)| b - a).sum::<usize>() + SILENCE_BRIDGE * (merged.len() - 1);
+    let mut out = Vec::with_capacity(total);
+    for (i, (start, end)) in merged.into_iter().enumerate() {
+        if i > 0 {
+            out.resize(out.len() + SILENCE_BRIDGE, 0.0);
+        }
+        out.extend_from_slice(&samples[start..end]);
+    }
+    Some(Cow::Owned(out))
+}
+
+fn finish(out: &Out, model: &mut Option<Loaded>, vad: &mut Option<Vad>, s: &Session, abort: &AbortControl) {
     let audio_ms = (s.samples.len() * 1000 / SR) as u64;
     let Some(m) = model.as_mut() else {
         out.send(&Event::Error { id: Some(s.id), message: "the speech model isn't loaded yet".into(), fatal: false });
         return;
     };
     let t0 = Instant::now();
-    // Trim to the speech (with padding) so silence can't turn into hallucinated text.
-    let clip = match vad.as_mut() {
+    // Trim leading/trailing silence and compact long internal pauses so silence can't waste
+    // extra 30 s encoder windows or turn into hallucinated text.
+    let clip: Cow<'_, [f32]> = match vad.as_mut() {
         Some(v) => {
             let segs = v.speech_segments(&s.samples);
-            match (segs.first(), segs.last()) {
-                (Some(first), Some(last)) => {
-                    let pad = SR / 4;
-                    let start = (first.0.max(0) as usize * SR / 1000).saturating_sub(pad);
-                    let end = ((last.1.max(0) as usize * SR / 1000) + pad).min(s.samples.len());
-                    if end > start { &s.samples[start..end] } else { &s.samples[..] }
-                }
-                _ => {
+            match compact_vad_segments(&s.samples, &segs) {
+                Some(c) => c,
+                None => {
                     out.send(&Event::Final { id: s.id, text: String::new(), language: s.language.clone(), audio_ms, decode_ms: t0.elapsed().as_millis() as u64, speech: false });
                     return;
                 }
@@ -322,34 +423,39 @@ fn finish(out: &Out, model: &mut Option<Loaded>, vad: &mut Option<Vad>, vad_path
                 out.send(&Event::Final { id: s.id, text: String::new(), language: s.language.clone(), audio_ms, decode_ms: 0, speech: false });
                 return;
             }
-            &s.samples[..]
+            Cow::Borrowed(&s.samples[..])
         }
     };
     // Whisper needs a little over a second to settle; pad very short clips with silence.
     let mut padded;
-    let clip = if clip.len() < SR + SR / 4 {
-        padded = clip.to_vec();
+    let clip: &[f32] = if clip.len() < SR + SR / 4 {
+        padded = clip.into_owned();
         padded.resize(SR + SR / 4, 0.0);
         &padded[..]
     } else {
-        clip
+        &clip[..]
     };
-    let language = s
-        .language
-        .clone()
-        .or_else(|| s.detected.as_ref().filter(|(_, p)| *p >= 0.5).map(|(l, _)| l.clone()));
+    let language = if !m.multilingual {
+        Some("en".into())
+    } else {
+        s.language.clone().or_else(|| s.detected.clone())
+    };
+    let prompt_tokens = m.prompt_tokens(s.prompt.as_deref());
     let params = Params {
         language: language.clone(),
         threads: threads(),
         beam_size: if s.accuracy == Accuracy::Best { 5 } else { 0 },
-        initial_prompt: s.prompt.clone(),
+        prompt_tokens,
         single_segment: clip.len() <= SR * 28,
         vad_model: None,
         ..Params::default()
     };
-    let _ = vad_path;
-    abort.clear();
-    match m.state.full(&params, clip, abort) {
+    if !abort.begin_final(s.id) {
+        return;
+    }
+    let res = m.state.full(&params, clip, abort.flag());
+    abort.end_decode();
+    match res {
         Ok(()) => {
             let segments = m.state.segments();
             let text = filter_hallucination(&join_segments(&segments), clip);
@@ -363,6 +469,7 @@ fn finish(out: &Out, model: &mut Option<Loaded>, vad: &mut Option<Vad>, vad_path
                 decode_ms: t0.elapsed().as_millis() as u64,
             });
         }
+        Err(RunError::Aborted) => {}
         Err(e) => out.send(&Event::Error { id: Some(s.id), message: format!("transcription failed: {e:?}"), fatal: false }),
     }
 }
@@ -443,8 +550,9 @@ pub fn filter_hallucination(text: &str, samples: &[f32]) -> String {
     if t.len() > 80 {
         return t.to_string();
     }
-    const PHANTOMS: &[&str] = &[
-        "thank you",
+    // Unmistakable YouTube / subtitle-corpus hallucinations: suppress on either very short clips
+    // or quiet clips.
+    const SUBTITLE_PHANTOMS: &[&str] = &[
         "thanks for watching",
         "thank you for watching",
         "thank you so much for watching",
@@ -454,16 +562,13 @@ pub fn filter_hallucination(text: &str, samples: &[f32]) -> String {
         "subtitles by the amaraorg community",
         "subtitles by",
         "transcription by castingwords",
-        "you",
-        "bye",
-        "so",
-        "okay",
-        "oh",
-        "hmm",
         "untertitel im auftrag des zdf",
-        "sous-titres réalisés para la communauté damaraorg",
+        "soustitres réalisés par la communauté damaraorg",
         "ご視聴ありがとうございました",
     ];
+    // Common short real-world utterances that Whisper also emits on near-silence: only drop when
+    // the audio itself is near-silent (never drop loud short dictations like "Thank you." or "Okay.").
+    const SHORT_WORD_PHANTOMS: &[&str] = &["thank you", "you", "bye", "so", "okay", "oh", "hmm"];
     let mut norm = String::with_capacity(t.len());
     let mut prev_space = true;
     for c in t.chars() {
@@ -480,7 +585,10 @@ pub fn filter_hallucination(text: &str, samples: &[f32]) -> String {
     if norm.ends_with(' ') {
         norm.pop();
     }
-    if PHANTOMS.contains(&norm.as_str()) && (samples.len() < SR * 2 || peak_rms_db(samples) < -38.0) {
+    if SUBTITLE_PHANTOMS.contains(&norm.as_str()) && (samples.len() < SR * 2 || peak_rms_db(samples) < -38.0) {
+        return String::new();
+    }
+    if SHORT_WORD_PHANTOMS.contains(&norm.as_str()) && peak_rms_db(samples) < -38.0 {
         return String::new();
     }
     t.to_string()
@@ -563,11 +671,12 @@ pub fn cli_transcribe(args: &[String], wav: &str) -> i32 {
         let segs = vad.speech_segments(&samples);
         println!("vad segments (ms): {segs:?}");
     }
+    let prompt_tokens = crate::flag(args, "--prompt").map(|p| state.tokenize(&p)).filter(|t| !t.is_empty());
     let params = Params {
         language: crate::flag(args, "--lang"),
         threads: threads(),
         beam_size: if args.iter().any(|a| a == "--best") { 5 } else { 0 },
-        initial_prompt: crate::flag(args, "--prompt"),
+        prompt_tokens,
         single_segment: samples.len() <= SR * 28,
         audio_ctx: crate::flag(args, "--audio-ctx").and_then(|v| v.parse().ok()).unwrap_or(0),
         ..Params::default()
@@ -616,8 +725,14 @@ mod tests {
         let silence = vec![0.0f32; SR * 3];
         assert_eq!(filter_hallucination("Thank you.", &silence), "");
         assert_eq!(filter_hallucination("Thanks for watching!", &silence), "");
-        let loud: Vec<f32> = (0..SR * 3).map(|i| ((i as f32) * 0.05).sin() * 0.3).collect();
-        assert_eq!(filter_hallucination("Thank you.", &loud), "Thank you.");
+        assert_eq!(filter_hallucination("Sous-titres réalisés par la communauté d'Amara.org", &silence), "");
+        // Loud short clips (< 2 s, e.g. after VAD trimming) must never drop valid short phrases.
+        let loud_short: Vec<f32> = (0..(SR * 11 / 10)).map(|i| ((i as f32) * 0.05).sin() * 0.3).collect();
+        assert_eq!(filter_hallucination("Thank you.", &loud_short), "Thank you.");
+        assert_eq!(filter_hallucination("Okay.", &loud_short), "Okay.");
+        assert_eq!(filter_hallucination("Bye.", &loud_short), "Bye.");
+        // Unmistakable YouTube subtitle phantoms are still dropped on short clips.
+        assert_eq!(filter_hallucination("Thanks for watching!", &loud_short), "");
         assert_eq!(filter_hallucination("Ship it on Thursday.", &silence), "Ship it on Thursday.");
     }
 
@@ -634,5 +749,35 @@ mod tests {
         assert_eq!(partial_audio_ctx(SR * 2, false), 256);
         assert_eq!(partial_audio_ctx(SR * 10, false), 640);
         assert_eq!(partial_audio_ctx(SR * 40, false), 1500);
+    }
+
+    #[test]
+    fn compacts_long_internal_vad_silences() {
+        // 10 seconds of audio: speech at 0.5-1.5 s and 6.0-7.0 s (4.5 s silence gap).
+        let samples = vec![0.25f32; SR * 10];
+        let single = compact_vad_segments(&samples, &[(500, 1500)]).unwrap();
+        assert!(matches!(single, Cow::Borrowed(_)));
+        assert_eq!(single.len(), SR * 3 / 2); // 1.0 s + 0.25 s pad on each side
+
+        let compacted = compact_vad_segments(&samples, &[(500, 1500), (6000, 7000)]).unwrap();
+        assert!(matches!(compacted, Cow::Owned(_)));
+        // Two 1.5 s padded speech segments + 0.3 s silence bridge = 3.3 s (down from 7.0 s).
+        assert_eq!(compacted.len(), SR * 3 + SILENCE_BRIDGE);
+    }
+
+    #[test]
+    fn scoped_abort_does_not_abort_final_on_session_end() {
+        let abort = AbortControl::new();
+        assert!(abort.begin_final(1));
+        abort.abort_partial(1);
+        assert!(!abort.flag().is_set());
+        abort.abort_partial(2);
+        assert!(!abort.flag().is_set());
+        abort.abort_session(2);
+        assert!(!abort.flag().is_set());
+        abort.abort_session(1);
+        assert!(abort.flag().is_set());
+        abort.end_decode();
+        assert!(!abort.flag().is_set());
     }
 }

@@ -84,9 +84,20 @@ pub fn is_newer(current: &str, candidate: &str) -> bool {
 }
 
 impl Manifest {
-    /// The installer for this machine.
+    /// The installer for this machine and CPU architecture (prefers exact `arch`, falls back to
+    /// `"universal"`, and rejects mismatched architectures).
+    pub fn asset_for_arch(&self, os: &str, arch: &str, preferred_kinds: &[&str]) -> Option<&Asset> {
+        preferred_kinds.iter().find_map(|k| {
+            self.assets
+                .iter()
+                .find(|a| a.os == os && a.kind == *k && a.arch == arch)
+                .or_else(|| self.assets.iter().find(|a| a.os == os && a.kind == *k && a.arch == "universal"))
+        })
+    }
+
+    /// The installer for `os` matching the current host architecture (or `"universal"`).
     pub fn asset_for(&self, os: &str, preferred_kinds: &[&str]) -> Option<&Asset> {
-        preferred_kinds.iter().find_map(|k| self.assets.iter().find(|a| a.os == os && a.kind == *k))
+        self.asset_for_arch(os, current_arch(), preferred_kinds)
     }
 }
 
@@ -98,6 +109,10 @@ pub fn current_os() -> &'static str {
     } else {
         "linux"
     }
+}
+
+pub fn current_arch() -> &'static str {
+    std::env::consts::ARCH
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -153,7 +168,15 @@ pub fn check(repo: &str, current: &str, include_prereleases: bool, key: &Verifyi
             continue;
         }
         let Ok(v) = semver::Version::parse(r.tag_name.trim_start_matches('v')) else { continue };
-        let find = |name: &str| r.assets.iter().find(|a| a.name == name).map(|a| a.browser_download_url.clone());
+        if !include_prereleases && !v.pre.is_empty() {
+            continue;
+        }
+        let find = |name: &str| {
+            r.assets
+                .iter()
+                .find(|a| a.name == name && a.browser_download_url.starts_with("https://"))
+                .map(|a| a.browser_download_url.clone())
+        };
         if let (Some(m), Some(s)) = (find("update-manifest.json"), find("update-manifest.json.sig"))
             && best.as_ref().is_none_or(|(bv, _, _)| v > *bv)
         {
@@ -167,6 +190,9 @@ pub fn check(repo: &str, current: &str, include_prereleases: bool, key: &Verifyi
         return Ok(Check::UpToDate { latest: best_ver.to_string() });
     }
     let fetch = |u: &str, max_bytes: u64| -> Result<Vec<u8>, UpdateError> {
+        if !u.starts_with("https://") {
+            return Err(UpdateError::Malformed("non-HTTPS update URL".into()));
+        }
         agent
             .get(u)
             .call()
@@ -181,6 +207,14 @@ pub fn check(repo: &str, current: &str, include_prereleases: bool, key: &Verifyi
     let sig_bytes = fetch(&sig_url, 4096)?;
     let sig = String::from_utf8_lossy(&sig_bytes);
     let manifest = verify(&manifest_bytes, &sig, key)?;
+    if !include_prereleases
+        && semver::Version::parse(manifest.version.trim_start_matches('v')).is_ok_and(|v| !v.pre.is_empty())
+    {
+        return Ok(Check::UpToDate { latest: current.into() });
+    }
+    if manifest.assets.iter().any(|a| !a.url.starts_with("https://")) {
+        return Err(UpdateError::Malformed("update asset URL must use HTTPS".into()));
+    }
     Ok(classify(current, manifest))
 }
 
@@ -247,11 +281,14 @@ mod tests {
     }
 
     #[test]
-    fn picks_the_installer_kind() {
+    fn picks_the_installer_kind_and_arch() {
         let m = sample();
-        assert_eq!(m.asset_for("linux", &["appimage", "deb"]).unwrap().kind, "appimage");
-        assert_eq!(m.asset_for("linux", &["deb", "appimage"]).unwrap().kind, "deb");
-        assert!(m.asset_for("windows", &["nsis"]).is_none());
+        assert_eq!(m.asset_for_arch("linux", "x86_64", &["appimage", "deb"]).unwrap().kind, "appimage");
+        assert_eq!(m.asset_for_arch("linux", "x86_64", &["deb", "appimage"]).unwrap().kind, "deb");
+        assert!(m.asset_for_arch("linux", "aarch64", &["appimage", "deb"]).is_none());
+        assert_eq!(m.asset_for_arch("macos", "aarch64", &["dmg"]).unwrap().arch, "universal");
+        assert_eq!(m.asset_for_arch("macos", "x86_64", &["dmg"]).unwrap().arch, "universal");
+        assert!(m.asset_for_arch("windows", "x86_64", &["nsis"]).is_none());
         let _ = embedded_public_key();
     }
 

@@ -173,32 +173,40 @@ pub fn write_audio<W: Write>(w: &mut W, session: u64, samples: &[f32]) -> io::Re
     // Use a stack buffer for typical 20 ms chunks (320 samples = 1,280 B) to avoid per-frame
     // heap allocations on the audio path, falling back to a chunked stack buffer for larger slices.
     const STACK_SAMPLES: usize = 512;
+    let mut stack = [0u8; 13 + STACK_SAMPLES * 4];
     if samples.len() <= STACK_SAMPLES {
-        let mut stack = [0u8; 13 + STACK_SAMPLES * 4];
         stack[..13].copy_from_slice(&header);
         for (dst, s) in stack[13..13 + samples.len() * 4].as_chunks_mut::<4>().0.iter_mut().zip(samples) {
             *dst = s.to_le_bytes();
         }
         w.write_all(&stack[..13 + samples.len() * 4])?;
     } else {
-        let mut buf = Vec::with_capacity(4 + payload_bytes);
-        buf.extend_from_slice(&header);
-        for s in samples {
-            buf.extend_from_slice(&s.to_le_bytes());
+        w.write_all(&header)?;
+        for chunk in samples.chunks(STACK_SAMPLES) {
+            let bytes = chunk.len() * 4;
+            for (dst, s) in stack[..bytes].as_chunks_mut::<4>().0.iter_mut().zip(chunk) {
+                *dst = s.to_le_bytes();
+            }
+            w.write_all(&stack[..bytes])?;
         }
-        w.write_all(&buf)?;
     }
     w.flush()
 }
 
-/// Reads one frame; `Ok(None)` on a clean EOF.
+/// Reads one frame; `Ok(None)` on a clean EOF at a frame boundary.
 pub fn read_frame<R: Read>(r: &mut R) -> io::Result<Option<Frame>> {
     let mut header = [0u8; 4];
-    match r.read_exact(&mut header) {
-        Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
-        Err(e) => return Err(e),
+    // Read byte 0 first so a clean EOF at a frame boundary returns Ok(None) while a truncated
+    // 1-3 byte header surfaces UnexpectedEof instead of masking stream desynchronization.
+    loop {
+        match r.read(&mut header[..1]) {
+            Ok(0) => return Ok(None),
+            Ok(_) => break,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
     }
+    r.read_exact(&mut header[1..])?;
     let len = u32::from_le_bytes(header) as usize;
     if len == 0 || len > MAX_FRAME {
         return Err(io::Error::new(io::ErrorKind::InvalidData, format!("bad frame length {len}")));
@@ -221,11 +229,17 @@ pub fn read_frame<R: Read>(r: &mut R) -> io::Result<Option<Frame>> {
             let session = u64::from_le_bytes(sess);
             let sample_bytes = payload_len - 8;
             let sample_count = sample_bytes / 4;
-            let mut raw = vec![0u8; sample_bytes];
-            r.read_exact(&mut raw)?;
             let mut samples = Vec::with_capacity(sample_count);
-            for chunk in raw.as_chunks::<4>().0 {
-                samples.push(f32::from_le_bytes(*chunk));
+            // Stream into a stack buffer directly to avoid a second heap allocation per frame.
+            let mut raw = [0u8; 2048];
+            let mut remaining = sample_bytes;
+            while remaining > 0 {
+                let take = remaining.min(raw.len());
+                r.read_exact(&mut raw[..take])?;
+                for chunk in raw[..take].as_chunks::<4>().0 {
+                    samples.push(f32::from_le_bytes(*chunk));
+                }
+                remaining -= take;
             }
             Ok(Some(Frame::Audio { session, samples }))
         }
@@ -266,10 +280,23 @@ mod tests {
     }
 
     #[test]
-    fn rejects_garbage() {
+    fn rejects_garbage_and_truncated_headers() {
         let mut r: &[u8] = &[0, 0, 0, 0];
         assert!(read_frame(&mut r).is_err());
         let mut r: &[u8] = &[2, 0, 0, 0, 9, 9];
         assert!(read_frame(&mut r).is_err());
+        // Mid-header truncation must return Err(UnexpectedEof), not clean EOF.
+        let mut r: &[u8] = &[1, 0];
+        assert_eq!(read_frame(&mut r).unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+    }
+
+    #[test]
+    fn large_audio_frame_round_trips() {
+        let samples: Vec<f32> = (0..1800).map(|i| (i as f32 * 0.01).sin()).collect();
+        let mut buf = Vec::new();
+        write_audio(&mut buf, 42, &samples).unwrap();
+        let mut r = &buf[..];
+        assert_eq!(read_frame(&mut r).unwrap(), Some(Frame::Audio { session: 42, samples }));
+        assert_eq!(read_frame(&mut r).unwrap(), None);
     }
 }

@@ -121,10 +121,14 @@ impl HoldMachine {
             (Combo, _) => (Combo, None),
 
             (Holding { since }, Other(t)) if t.saturating_sub(since) < self.combo_grace_ms => (Combo, Some(Action::Cancel)),
-            (Holding { .. }, Up(t)) => {
-                // A chord's quick press-release is a tap: it may become a double-tap lock.
-                let _ = t;
-                (Idle, Some(Action::Stop))
+            (Holding { since }, Up(t)) => {
+                // A chord's quick press-release is a tap: cancel the tiny snippet and open the
+                // double-tap lock window so a second quick press locks hands-free.
+                if self.hold_ms == 0 && self.double_tap_lock && t.saturating_sub(since) < 180 {
+                    (TapReleased { at: t }, Some(Action::Cancel))
+                } else {
+                    (Idle, Some(Action::Stop))
+                }
             }
             (s @ Holding { .. }, _) => (s, None),
 
@@ -217,9 +221,15 @@ mod tests {
     }
 
     #[test]
-    fn chords_start_immediately() {
+    fn chords_start_immediately_and_support_double_tap_lock() {
         let mut m = HoldMachine::for_chord(false);
         assert_eq!(run(&mut m, &[Down(0), Up(2000)]), vec![Action::Start { locked: false }, Action::Stop]);
+        let mut m = HoldMachine::for_chord(true);
+        assert_eq!(
+            run(&mut m, &[Down(0), Up(80), Down(220), Up(290), Down(4000), Up(4060)]),
+            vec![Action::Start { locked: false }, Action::Cancel, Action::Start { locked: true }, Action::Stop]
+        );
+        assert!(!m.is_active());
     }
 
     #[test]

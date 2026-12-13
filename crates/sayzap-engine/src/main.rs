@@ -17,11 +17,12 @@ mod wav;
 
 use std::io::{self, BufReader, BufWriter, Write};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use crossbeam_channel::unbounded;
 use sayzap_proto::{self as proto, Event, Frame, Request};
+use sayzap_whisper_sys::AbortFlag;
 
 /// Serialized writer for protocol events.
 #[derive(Clone)]
@@ -38,14 +39,133 @@ impl Out {
 
     pub fn log(&self, level: &str, message: impl Into<String>) {
         let message = message.into();
-        eprintln!("[engine {level}] {message}");
+        let _ = writeln!(io::stderr(), "[engine {level}] {message}");
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ActiveDecode {
+    None,
+    Partial(u64),
+    Final(u64),
+}
+
+struct AbortInner {
+    active: ActiveDecode,
+    shutting_down: bool,
+}
+
+/// Scoped abort coordinator for Whisper decodes:
+/// - `SessionEnd { id }` only aborts an in-flight *partial* decode of that exact session (never
+///   aborting a queued or in-flight final decode of an earlier session).
+/// - `SessionCancel { id }` aborts either a partial or final decode of that exact session.
+/// - Shutdown / stdin EOF aborts any active decode immediately so the process exits cleanly.
+#[derive(Clone)]
+pub struct AbortControl {
+    flag: AbortFlag,
+    inner: Arc<Mutex<AbortInner>>,
+}
+
+impl AbortControl {
+    pub fn new() -> Self {
+        Self {
+            flag: AbortFlag::default(),
+            inner: Arc::new(Mutex::new(AbortInner { active: ActiveDecode::None, shutting_down: false })),
+        }
+    }
+
+    pub fn flag(&self) -> &AbortFlag {
+        &self.flag
+    }
+
+    pub fn begin_partial(&self, id: u64) -> bool {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if g.shutting_down {
+            return false;
+        }
+        self.flag.clear();
+        g.active = ActiveDecode::Partial(id);
+        true
+    }
+
+    pub fn begin_final(&self, id: u64) -> bool {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if g.shutting_down {
+            return false;
+        }
+        self.flag.clear();
+        g.active = ActiveDecode::Final(id);
+        true
+    }
+
+    pub fn end_decode(&self) {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        g.active = ActiveDecode::None;
+        if !g.shutting_down {
+            self.flag.clear();
+        }
+    }
+
+    pub fn abort_partial(&self, id: u64) {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if g.active == ActiveDecode::Partial(id) {
+            self.flag.set();
+        }
+    }
+
+    pub fn abort_session(&self, id: u64) {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if g.active == ActiveDecode::Partial(id) || g.active == ActiveDecode::Final(id) {
+            self.flag.set();
+        }
+    }
+
+    pub fn abort_shutdown(&self) {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        g.shutting_down = true;
+        self.flag.set();
+    }
+}
+
+impl Default for AbortControl {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn macos_perf_cores() -> Option<usize> {
+    use std::ffi::{c_char, c_int, c_void};
+    unsafe extern "C" {
+        fn sysctlbyname(name: *const c_char, oldp: *mut c_void, oldlenp: *mut usize, newp: *mut c_void, newlen: usize) -> c_int;
+    }
+    let mut count: i32 = 0;
+    let mut size = std::mem::size_of::<i32>();
+    // SAFETY: valid NUL-terminated sysctl name and properly sized output buffer.
+    let rc = unsafe {
+        sysctlbyname(
+            c"hw.perflevel0.physicalcpu".as_ptr(),
+            (&raw mut count).cast::<c_void>(),
+            &raw mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if rc == 0 && count > 0 { Some(count as usize) } else { None }
+}
+
 pub fn threads() -> i32 {
-    let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
-    // Leave headroom for the UI and audio threads; whisper scales poorly past ~8.
-    (n.saturating_sub(2)).clamp(2, 8) as i32
+    static THREADS: OnceLock<i32> = OnceLock::new();
+    *THREADS.get_or_init(|| {
+        #[cfg(target_os = "macos")]
+        if let Some(pcores) = macos_perf_cores() {
+            // Keep ggml barriers on Apple Silicon performance cores instead of stalling on E-cores.
+            return pcores.clamp(1, 8) as i32;
+        }
+        let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+        // Leave headroom for the UI and audio threads without oversubscribing 1-core VMs.
+        n.saturating_sub(2).clamp(1, n.min(8)) as i32
+    })
 }
 
 #[allow(dead_code)]
@@ -67,8 +187,9 @@ fn init_backends() -> llama_cpp_2::llama_backend::LlamaBackend {
         sayzap_whisper_sys::set_log_sink(Some(|level, text| {
             // ggml levels: 1 debug, 2 info, 3 warn, 4 error
             // "failed to decode/encode" is what an aborted partial looks like; we handle it.
+            // Use `writeln!` instead of `eprintln!` so a closed stderr pipe never panics in FFI.
             if level >= 3 && !text.is_empty() && !text.contains("failed to decode") && !text.contains("failed to encode") {
-                eprintln!("[whisper] {text}");
+                let _ = writeln!(io::stderr(), "[whisper] {text}");
             }
         }));
     }
@@ -139,7 +260,7 @@ fn serve(backend: Arc<llama_cpp_2::llama_backend::LlamaBackend>) {
     let out = Out(Arc::new(Mutex::new(BufWriter::with_capacity(8192, io::stdout()))));
     let (stt_tx, stt_rx) = unbounded::<stt::Msg>();
     let (llm_tx, llm_rx) = unbounded::<llm::Msg>();
-    let abort = sayzap_whisper_sys::AbortFlag::default();
+    let abort = AbortControl::new();
 
     let stt_out = out.clone();
     let stt_abort = abort.clone();
@@ -187,6 +308,7 @@ fn serve(backend: Arc<llama_cpp_2::llama_backend::LlamaBackend>) {
                                 message: format!("protocol mismatch: app {protocol}, engine {}", proto::PROTOCOL),
                                 fatal: true,
                             });
+                            break;
                         }
                         let (devices, gpu_backend) = devices();
                         out.send(&Event::Ready {
@@ -199,11 +321,15 @@ fn serve(backend: Arc<llama_cpp_2::llama_backend::LlamaBackend>) {
                         });
                         out.log("info", format!("ready after {} ms", started.elapsed().as_millis()));
                     }
-                    Request::SessionEnd { id } | Request::SessionCancel { id } => {
-                        // Stop an in-flight partial decode right away so the final starts sooner.
-                        abort.set();
-                        let msg = if matches!(req, Request::SessionEnd { .. }) { stt::Msg::End { id } } else { stt::Msg::Cancel { id } };
-                        let _ = stt_tx.send(msg);
+                    Request::SessionEnd { id } => {
+                        // Only abort an in-flight *partial* decode for this exact session so an
+                        // earlier session's final decode can never be aborted by a later session.
+                        abort.abort_partial(id);
+                        let _ = stt_tx.send(stt::Msg::End { id });
+                    }
+                    Request::SessionCancel { id } => {
+                        abort.abort_session(id);
+                        let _ = stt_tx.send(stt::Msg::Cancel { id });
                     }
                     Request::LoadLlm { .. } | Request::Rewrite { .. } => {
                         let _ = llm_tx.send(llm::Msg::Request(req));
@@ -219,6 +345,7 @@ fn serve(backend: Arc<llama_cpp_2::llama_backend::LlamaBackend>) {
             }
         }
     }
+    abort.abort_shutdown();
     drop(stt_tx);
     drop(llm_tx);
     let _ = stt_thread.join();

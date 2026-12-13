@@ -80,6 +80,34 @@ impl Context {
         // SAFETY: live context; whisper returns a static string.
         unsafe { cstr(sys::whisper_model_type_readable(self.ptr)) }
     }
+
+    /// Tokenizes a prompt string once against the loaded whisper vocabulary so repeated `full`
+    /// calls can pass `prompt_tokens` directly without recompiling whisper.cpp's internal regex.
+    pub fn tokenize(&self, text: &str) -> Vec<i32> {
+        if text.is_empty() {
+            return Vec::new();
+        }
+        let ctext = if text.as_bytes().contains(&0) {
+            CString::new(text.replace('\0', "")).unwrap_or_default()
+        } else {
+            CString::new(text).unwrap_or_default()
+        };
+        let mut buf = vec![0 as sys::whisper_token; text.len().max(16) + 16];
+        // SAFETY: `self.ptr` is live, `ctext` is NUL-terminated, and `buf` has `buf.len()` slots.
+        unsafe {
+            let mut n = sys::whisper_tokenize(self.ptr, ctext.as_ptr(), buf.as_mut_ptr(), buf.len().min(i32::MAX as usize) as i32);
+            if n < 0 {
+                let needed = (-n) as usize;
+                buf.resize(needed, 0);
+                n = sys::whisper_tokenize(self.ptr, ctext.as_ptr(), buf.as_mut_ptr(), needed.min(i32::MAX as usize) as i32);
+            }
+            if n <= 0 {
+                return Vec::new();
+            }
+            buf.truncate(n as usize);
+            buf
+        }
+    }
 }
 
 impl Drop for Context {
@@ -116,6 +144,9 @@ pub struct Params {
     pub threads: i32,
     pub beam_size: i32,
     pub initial_prompt: Option<String>,
+    /// Pre-tokenized prompt tokens (from [`Context::tokenize`]). When non-empty, passed directly
+    /// to whisper.cpp so `whisper_full_with_state` skips re-tokenizing `initial_prompt`.
+    pub prompt_tokens: Option<Vec<i32>>,
     pub single_segment: bool,
     pub no_context: bool,
     /// 0 = model default (1500); smaller speeds up the encoder for short clips.
@@ -136,6 +167,7 @@ impl Default for Params {
             threads: 4,
             beam_size: 0,
             initial_prompt: None,
+            prompt_tokens: None,
             single_segment: false,
             no_context: true,
             audio_ctx: 0,
@@ -185,19 +217,36 @@ pub enum RunError {
 }
 
 impl State {
+    pub fn is_multilingual(&self) -> bool {
+        self.ctx.is_multilingual()
+    }
+
+    pub fn tokenize(&self, text: &str) -> Vec<i32> {
+        self.ctx.tokenize(text)
+    }
+
     /// Runs the full pipeline (mel → encoder → decoder) on 16 kHz mono f32 samples.
     pub fn full(&mut self, params: &Params, samples: &[f32], abort: &AbortFlag) -> Result<(), RunError> {
+        // Reject empty audio so whisper.cpp never skips pcm_to_mel and replays a stale mel buffer.
+        if samples.is_empty() {
+            return Err(RunError::Failed(-2));
+        }
         let Ok(n_samples) = i32::try_from(samples.len()) else {
             return Err(RunError::Failed(-1));
         };
         let lang = params.language.as_deref().map(|l| CString::new(l).unwrap_or_default());
-        let prompt = params.initial_prompt.as_deref().filter(|p| !p.is_empty()).map(|p| {
-            if p.as_bytes().contains(&0) {
-                CString::new(p.replace('\0', "")).unwrap_or_default()
-            } else {
-                CString::new(p).unwrap_or_default()
-            }
-        });
+        let prompt_tokens = params.prompt_tokens.as_deref().filter(|t| !t.is_empty());
+        let prompt = if prompt_tokens.is_some() {
+            None
+        } else {
+            params.initial_prompt.as_deref().filter(|p| !p.is_empty()).map(|p| {
+                if p.as_bytes().contains(&0) {
+                    CString::new(p.replace('\0', "")).unwrap_or_default()
+                } else {
+                    CString::new(p).unwrap_or_default()
+                }
+            })
+        };
         let vad_model = params.vad_model.as_deref().map(|p| CString::new(p).unwrap_or_default());
         // SAFETY: the C strings, the abort flag and `samples` all outlive the call; whisper only
         // reads them during `whisper_full_with_state`.
@@ -225,7 +274,10 @@ impl State {
                 Some(l) => l.as_ptr(),
                 None => c"auto".as_ptr(),
             };
-            if let Some(prompt) = &prompt {
+            if let Some(toks) = prompt_tokens {
+                p.prompt_tokens = toks.as_ptr();
+                p.prompt_n_tokens = toks.len().min(i32::MAX as usize) as i32;
+            } else if let Some(prompt) = &prompt {
                 p.initial_prompt = prompt.as_ptr();
             }
             if params.audio_ctx > 0 {
@@ -296,6 +348,10 @@ impl State {
 
     /// Detects the spoken language from the first 30 s of `samples`. Returns (code, probability).
     pub fn detect_language(&mut self, samples: &[f32], threads: i32) -> Option<(String, f32)> {
+        if samples.is_empty() {
+            return None;
+        }
+        let threads = threads.max(1);
         let cap = samples.len().min(SAMPLE_RATE * 30);
         let n_samples = i32::try_from(cap).ok()?;
         // SAFETY: live context/state; `probs` has room for every language id.
@@ -397,7 +453,10 @@ pub fn set_log_sink(sink: Option<fn(level: u32, text: &str)>) {
         // NUL-terminated string.
         let f: fn(u32, &str) = unsafe { std::mem::transmute(raw) };
         let s = unsafe { CStr::from_ptr(text) }.to_string_lossy();
-        f(level, s.trim_end());
+        // Never allow a Rust panic to unwind across the C++ FFI boundary.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            f(level, s.trim_end());
+        }));
     }
     // SAFETY: the callback is a plain fn with no captured state.
     unsafe { sys::whisper_log_set(Some(cb), std::ptr::null_mut()) }

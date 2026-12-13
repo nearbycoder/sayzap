@@ -2,7 +2,7 @@
 //! Nothing leaves the machine; it can be switched off or auto-pruned in Settings.
 
 use std::cell::Cell;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
@@ -45,6 +45,7 @@ pub struct History {
     total_words: u64,
     total_audio_ms: u64,
     sorted_by_id: bool,
+    sorted_by_at: bool,
     /// Cached `(local_date, words_today, dictations_today)` so `stats()` is O(1) between mutations.
     today_cache: Cell<Option<(NaiveDate, u64, u64)>>,
 }
@@ -56,15 +57,19 @@ impl History {
         let mut total_words = 0u64;
         let mut total_audio_ms = 0u64;
         let mut sorted_by_id = true;
+        let mut sorted_by_at = true;
         if let Ok(file) = std::fs::File::open(path) {
             let mut reader = BufReader::with_capacity(64 * 1024, file);
             let mut line = String::new();
             while reader.read_line(&mut line).unwrap_or(0) > 0 {
                 if let Ok(e) = serde_json::from_str::<Entry>(&line) {
-                    if let Some(prev) = entries.last()
-                        && e.id <= prev.id
-                    {
-                        sorted_by_id = false;
+                    if let Some(prev) = entries.last() {
+                        if e.id <= prev.id {
+                            sorted_by_id = false;
+                        }
+                        if e.at < prev.at {
+                            sorted_by_at = false;
+                        }
                     }
                     let words = crate::cleanup::word_count(&e.text) as u64;
                     total_words += words;
@@ -82,6 +87,7 @@ impl History {
             total_words,
             total_audio_ms,
             sorted_by_id,
+            sorted_by_at,
             today_cache: Cell::new(None),
         }
     }
@@ -94,6 +100,7 @@ impl History {
             total_words: 0,
             total_audio_ms: 0,
             sorted_by_id: true,
+            sorted_by_at: true,
             today_cache: Cell::new(None),
         }
     }
@@ -120,14 +127,17 @@ impl History {
     }
 
     pub fn add(&mut self, mut entry: Entry) -> std::io::Result<i64> {
-        if let Some(last) = self.entries.last()
-            && entry.id <= last.id
-        {
-            entry.id = last.id + 1;
+        if let Some(last) = self.entries.last() {
+            if entry.id <= last.id {
+                entry.id = last.id + 1;
+            }
+            if entry.at < last.at {
+                self.sorted_by_at = false;
+            }
         }
         let id = entry.id;
         if !self.path.as_os_str().is_empty() {
-            if let Some(dir) = self.path.parent() {
+            if let Some(dir) = self.path.parent().filter(|p| !p.as_os_str().is_empty()) {
                 std::fs::create_dir_all(dir)?;
             }
             let mut buf = Vec::with_capacity(entry.text.len() + entry.raw.len() + 192);
@@ -174,6 +184,7 @@ impl History {
         self.total_words = 0;
         self.total_audio_ms = 0;
         self.sorted_by_id = true;
+        self.sorted_by_at = true;
         self.today_cache.set(None);
         self.rewrite()
     }
@@ -181,6 +192,10 @@ impl History {
     /// Drops entries older than `days`.
     pub fn prune(&mut self, days: u32, now: DateTime<Utc>) -> std::io::Result<usize> {
         let cutoff = now - chrono::Duration::days(days as i64);
+        // Zero-allocation fast path when no entries have expired (the common case at startup).
+        if !self.entries.iter().any(|e| e.at < cutoff) {
+            return Ok(0);
+        }
         let before = self.entries.len();
         let mut keep_entries = Vec::with_capacity(self.entries.len());
         let mut keep_words = Vec::with_capacity(self.word_counts.len());
@@ -210,12 +225,14 @@ impl History {
         if self.path.as_os_str().is_empty() {
             return Ok(());
         }
-        let mut out = Vec::with_capacity(self.entries.len() * 256);
-        for e in &self.entries {
-            serde_json::to_writer(&mut out, e).map_err(std::io::Error::other)?;
-            out.push(b'\n');
-        }
-        crate::write_atomic(&self.path, &out)
+        crate::write_atomic_with(&self.path, |file| {
+            let mut w = BufWriter::with_capacity(64 * 1024, file);
+            for e in &self.entries {
+                serde_json::to_writer(&mut w, e).map_err(std::io::Error::other)?;
+                w.write_all(b"\n")?;
+            }
+            w.flush()
+        })
     }
 
     /// Case-insensitive search over the text, the raw transcript and the app name. Every word of
@@ -225,14 +242,27 @@ impl History {
         if terms.is_empty() {
             return self.entries.iter().rev().collect();
         }
+        let all_ascii = terms.iter().all(|t| t.is_ascii());
         self.entries
             .iter()
             .rev()
             .filter(|e| {
+                let raw_differs = e.raw != e.text;
+                if all_ascii {
+                    return terms.iter().all(|term| {
+                        crate::contains_ignore_case(&e.text, term)
+                            || (raw_differs && crate::contains_ignore_case(&e.raw, term))
+                            || e.app.as_deref().is_some_and(|a| crate::contains_ignore_case(a, term))
+                    });
+                }
+                // Lowercase non-ASCII fields at most once per entry across all query terms.
+                let text_lc = e.text.to_lowercase();
+                let raw_lc = raw_differs.then(|| e.raw.to_lowercase());
+                let app_lc = e.app.as_deref().map(str::to_lowercase);
                 terms.iter().all(|term| {
-                    crate::contains_ignore_case(&e.text, term)
-                        || crate::contains_ignore_case(&e.raw, term)
-                        || e.app.as_deref().is_some_and(|a| crate::contains_ignore_case(a, term))
+                    text_lc.contains(term.as_str())
+                        || raw_lc.as_deref().is_some_and(|r| r.contains(term.as_str()))
+                        || app_lc.as_deref().is_some_and(|a| a.contains(term.as_str()))
                 })
             })
             .collect()
@@ -253,12 +283,19 @@ impl History {
                 });
                 let mut wt = 0u64;
                 let mut dt = 0u64;
-                for (e, &words) in self.entries.iter().zip(&self.word_counts) {
-                    let is_today = match bounds {
-                        Some((lo, hi)) => e.at >= lo && e.at < hi,
-                        None => e.at.with_timezone(&Local).date_naive() == today,
-                    };
-                    if is_today {
+                for (e, &words) in self.entries.iter().zip(&self.word_counts).rev() {
+                    if let Some((lo, hi)) = bounds {
+                        if e.at < lo {
+                            if self.sorted_by_at {
+                                break;
+                            }
+                            continue;
+                        }
+                        if e.at < hi {
+                            wt += words;
+                            dt += 1;
+                        }
+                    } else if e.at.with_timezone(&Local).date_naive() == today {
                         wt += words;
                         dt += 1;
                     }

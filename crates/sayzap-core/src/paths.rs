@@ -19,7 +19,7 @@ pub struct Paths {
 
 impl Paths {
     pub fn resolve() -> Self {
-        if let Some(home) = std::env::var_os("SAYZAP_HOME") {
+        if let Some(home) = std::env::var_os("SAYZAP_HOME").filter(|v| !v.is_empty()) {
             return Self::rooted(PathBuf::from(home));
         }
         // A `portable.txt` next to the executable keeps everything beside it (Windows zip).
@@ -36,7 +36,7 @@ impl Paths {
         } else if cfg!(target_os = "windows") {
             data.join("logs")
         } else {
-            dirs::state_dir().unwrap_or_else(|| data.clone()).join(name)
+            dirs::state_dir().map(|d| d.join(name)).unwrap_or_else(|| data.join("logs"))
         };
         Self { config, data, logs }
     }
